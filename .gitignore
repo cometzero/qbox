@@ -13,7 +13,7 @@ TAGS
 __pycache__
 .worktrees
 *.zip
-/.cache
+.cache/
 
 # Pre-generated register-model archives for the DragonWing (SA8775P) components
 !/platforms/dragonwing/configs/fw/SA8775P.cc_config.zip

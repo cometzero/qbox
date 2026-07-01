@@ -77,12 +77,11 @@ class cci_constructor_vl : public std::function<sc_core::sc_module*(sc_core::sc_
         return new _T(name, std::get<I>(tuple)...);
     }
 
-    template <typename... U>
-    static std::tuple<U...> convert_arguments(sc_core::sc_module_name name, cci::cci_value_list values)
+    template <typename... U, size_t... I>
+    static std::tuple<U...> convert_arguments(sc_core::sc_module_name name, cci::cci_value_list values, std::index_sequence<I...>)
     {
-        int n = 0;
         try {
-            return { values[n++].get<U>()... };
+            return { values[I].get<U>()... };
         } catch (...) {
             SC_REPORT_ERROR("GS CCI UTILS", ("CCI argument types dont match for module " + std::string(name)).c_str());
             throw;
@@ -124,8 +123,8 @@ public:
                                       ("Wrong number of CCI arguments for module " + std::string(name)).c_str());
                       return nullptr;
                   }
-                  auto tuple = convert_arguments<U...>(name, std::move(v));
                   auto is = std::make_index_sequence<sizeof...(U)>{};
+                  auto tuple = convert_arguments<U...>(name, std::move(v), is);
                   return new_t<_T, U...>(name, std::move(tuple), is);
               })
     {
