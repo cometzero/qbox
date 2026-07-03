@@ -13,6 +13,7 @@
 
 #include "qemu-instance.h"
 #include "tlm-extensions/qemu-cpu-hint.h"
+#include "tlm-extensions/qemu-memtx-aggregate.h"
 #include "tlm-extensions/qemu-mr-hint.h"
 #include "tlm-extensions/qemu-memtx-attrs.h"
 #include <tlm_sockets_buswidth.h>
@@ -97,6 +98,7 @@ public:
             return;
         }
 
+        if (const auto* ext = trans.get_extension<QemuMemTxAttrsTlmExtension>()) attrs = ext->get_attrs();
         if (const auto* ext = trans.get_extension<gs::QemuMemTxSecureTlmExtension>()) attrs.secure = ext->value;
         if (const auto* ext = trans.get_extension<gs::QemuMemTxSpaceTlmExtension>()) {
             attrs.space = static_cast<uint8_t>(ext->value);
