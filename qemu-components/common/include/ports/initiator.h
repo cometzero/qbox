@@ -25,6 +25,7 @@
 #include <scp/report.h>
 
 #include <qemu-instance.h>
+#include <memory_services.h>
 #include <tlm-extensions/qemu-cpu-hint.h>
 #include <tlm-extensions/qemu-instance-hint.h>
 #include <tlm-extensions/qemu-mr-hint.h>
@@ -127,7 +128,8 @@ protected:
     {
         SCP_INFO(()) << "Adding " << *alias;
         qemu::MemoryRegion alias_mr = alias->get_alias_mr();
-        m_r->m_root->add_subregion(alias_mr, alias->get_start());
+        alias_mr.set_priority(1);
+        m_r->m_root->add_subregion_overlap(alias_mr, alias->get_start());
         alias->set_installed();
     }
 
@@ -138,6 +140,7 @@ protected:
         }
         SCP_INFO(()) << "Removing " << *alias;
         m_r->m_root->del_subregion(alias->get_alias_mr());
+        alias->clear_installed();
     }
 
     tlm::tlm_dmi check_dmi_hint_locked(TlmPayload& trans)
@@ -155,12 +158,18 @@ protected:
 
         if (!completed || !dmi_valid) return dmi_data;
 
-        int shm_fd = -1;
-        if (const auto* shm_ext = trans.get_extension<gs::ShmemIDExtension>()) shm_fd = shm_ext->m_fd;
-
         const uint64_t start = dmi_data.get_start_address();
         const uint64_t end = dmi_data.get_end_address();
         if (start > end) return tlm::tlm_dmi{};
+        int shm_fd = -1;
+        uint64_t shm_offset = 0;
+        if (const auto* shm_ext = trans.get_extension<gs::ShmemIDExtension>()) {
+            shm_fd = shm_ext->m_fd;
+            shm_offset = reinterpret_cast<uintptr_t>(dmi_data.get_dmi_ptr()) - shm_ext->m_mapped_addr;
+        } else {
+            gs::MemoryServices::get().get_shmem_fd_offset_for_ptr(dmi_data.get_dmi_ptr(), end - start + 1, shm_fd,
+                                                                  shm_offset);
+        }
 
         const bool topology_locked = m_inst->get().is_iothread_locked();
         if (!topology_locked) m_inst->get().lock_iothread();
@@ -172,7 +181,19 @@ protected:
                 SCP_INFO(()) << "Adding DMI for range [0x" << std::hex << dmi_data.get_start_address() << "-0x"
                              << dmi_data.get_end_address() << "]";
                 qemu::RcuReadLock rcu_read_lock = m_inst->get().rcu_read_lock_new();
-                DmiRegionAlias::Ptr alias = m_inst->get_dmi_manager().get_new_region_alias(dmi_data, shm_fd);
+                QemuInstanceDmiManager::DmiWriteCallback write_cb;
+                if (dmi_data.is_read_allowed() && !dmi_data.is_write_allowed()) {
+                    write_cb = [this](uint64_t addr, uint64_t data, unsigned int size, MemTxAttrs attrs) {
+                        MemTxResult result = qemu_io_write(addr, data, size, attrs);
+                        if (size != 0) {
+                            uint64_t end = addr + size - 1;
+                            std::lock_guard<std::mutex> lock(m_mutex);
+                            invalidate_single_range(addr, end < addr ? UINT64_MAX : end);
+                        }
+                        return result;
+                    };
+                }
+                auto alias = m_inst->get_dmi_manager().get_new_region_alias(dmi_data, shm_fd, shm_offset, write_cb);
                 m_dmi_aliases[start] = alias;
                 add_dmi_mr_alias(m_dmi_aliases[start]);
             } else {

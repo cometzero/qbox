@@ -14,8 +14,10 @@
 #include <libqemu-cxx/libqemu-cxx.h>
 
 #include <tlm-extensions/qemu-memtx-attrs.h>
+#include <tlm-extensions/qemu-memtx-aggregate.h>
 
 struct QemuMemTxAttrExtensions {
+    QemuMemTxAttrsTlmExtension aggregate;
     gs::QemuMemTxSecureTlmExtension secure;
     gs::QemuMemTxSpaceTlmExtension space;
     gs::QemuMemTxUserTlmExtension user;
@@ -27,7 +29,7 @@ struct QemuMemTxAttrExtensions {
     gs::QemuMemTxUnspecifiedTlmExtension unspecified;
     tlm::tlm_generic_payload& txn;
 
-    QemuMemTxAttrExtensions(tlm::tlm_generic_payload& txn, qemu::MemoryRegionOps::MemTxAttrs attrs): txn(txn)
+    QemuMemTxAttrExtensions(tlm::tlm_generic_payload& txn, qemu::MemoryRegionOps::MemTxAttrs attrs): aggregate(attrs), txn(txn)
     {
         secure.value = attrs.secure;
         space.value = static_cast<gs::QemuSecuritySpace>(attrs.space);
@@ -38,6 +40,7 @@ struct QemuMemTxAttrExtensions {
         pid.value = attrs.pid;
         address_type.value = attrs.address_type;
         unspecified.value = attrs.unspecified;
+        txn.set_extension(&aggregate);
         txn.set_extension(&secure);
         txn.set_extension(&space);
         txn.set_extension(&user);
@@ -51,6 +54,7 @@ struct QemuMemTxAttrExtensions {
 
     ~QemuMemTxAttrExtensions()
     {
+        txn.clear_extension(&aggregate);
         txn.clear_extension(&secure);
         txn.clear_extension(&space);
         txn.clear_extension(&user);

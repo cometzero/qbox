@@ -522,6 +522,7 @@ public:
         uint64_t translated_addr;
         uint64_t addr_mask;
         IOMMUAccessFlags perm;
+        uint32_t pasid;
     };
 
     struct TranslationContext {

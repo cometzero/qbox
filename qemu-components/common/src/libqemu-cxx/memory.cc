@@ -274,8 +274,6 @@ void IOMMUMemoryRegion::init(const Object& owner, const char* name, uint64_t siz
     m_root_io.init_io(*this, "IOMMU untranslated root", std::numeric_limits<uint64_t>::max(), ops);
     m_as_io->init(m_root_io, "IOMMU untranslated AddressSpace");
 
-    typedef std::function<int(uint64_t, uint64_t*, unsigned int, MemTxAttrs)> LibQemuIOMMUTranslateCallBack;
-
     m_int->get_iommu_translate_cb().register_cb(*this, cb);
     if (attrs_to_index_cb) {
         m_int->get_iommu_attrs_to_index_cb().register_cb(
