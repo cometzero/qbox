@@ -156,6 +156,34 @@ list(APPEND QBOX_CPU_TEST_NUM_CPU_COMBINATION
             FIRMWARE_BIN_PATH="${CMAKE_CURRENT_BINARY_DIR}/${fw_name}.bin")
     endfunction()
 
+    #To disable MCIPS tests: pass -DQBOX_ENABLE_MCIPS_TESTS=OFF at configure time
+    option(QBOX_ENABLE_MCIPS_TESTS "Enable mcips=true test variants" ON)
+
+function(qbox_add_cpu_test_executable target)
+    add_executable(${target} ${ARGN})
+
+    # Apply HVF entitlements on MacOS
+    if(APPLE)
+        add_custom_command(
+            TARGET ${target}
+            POST_BUILD
+            COMMAND codesign
+                --entitlements ${libqemu_SOURCE_DIR}/accel/hvf/entitlements.plist
+                --force -s - $<TARGET_FILE:${target}>
+            COMMENT "Applying HVF entitlements to $<TARGET_FILE:${target}>"
+        )
+    endif()
+
+    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/tests/qbox/include)
+
+    target_link_libraries(${target}
+        PRIVATE
+        cpu_arm_cortexA53 qemu_cpu_hexagon cpu_riscv32
+        global_peripheral_initiator router reset_gpio gs_memory smmu500 pass
+        exclusive_monitor display plic_sifive qbox-common hexagon_globalreg
+    )
+endfunction()
+
     # qbox_add_cpu_test(<target> <timeout_s> <sources>...
     #                   [ARCH <arch>]
     #                   [FIRMWARE <name>]
@@ -204,31 +232,7 @@ function(qbox_add_cpu_test target timeout_s)
             list(APPEND QBOX_TEST_ACCELS "kvm")
     endif()
 
-    add_executable(${target} ${test_sources})
-
-    # Apply HVF entitlements on MacOS
-    if(APPLE)
-        add_custom_command(
-            TARGET ${target}
-            POST_BUILD
-            COMMAND codesign
-                --entitlements ${libqemu_SOURCE_DIR}/accel/hvf/entitlements.plist
-                --force -s - $<TARGET_FILE:${target}>
-            COMMENT "Applying HVF entitlements to $<TARGET_FILE:${target}>"
-        )
-    endif()
-
-    #To disable MCIPS tests: pass -DQBOX_ENABLE_MCIPS_TESTS=OFF at configure time
-    option(QBOX_ENABLE_MCIPS_TESTS "Enable mcips=true test variants" ON)
-
-    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/tests/qbox/include)
-
-    target_link_libraries(${target}
-        PRIVATE
-        cpu_arm_cortexA53 qemu_cpu_hexagon cpu_riscv32
-        global_peripheral_initiator router reset_gpio gs_memory smmu500 pass
-        exclusive_monitor display plic_sifive qbox-common hexagon_globalreg
-    )
+    qbox_add_cpu_test_executable(${target} ${test_sources})
 
     foreach (accel ${QBOX_TEST_ACCELS})
       foreach(sync_pol ${QBOX_CPU_TEST_SYNC_POLICY_COMBINATION})
