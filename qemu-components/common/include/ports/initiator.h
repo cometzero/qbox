@@ -47,6 +47,7 @@ public:
     virtual sc_core::sc_time initiator_get_local_time() = 0;
     virtual void initiator_set_local_time(const sc_core::sc_time&) = 0;
     virtual void initiator_async_run(qemu::Cpu::AsyncJobFn job) = 0;
+    virtual void initiator_tlb_flush_all_cpus() = 0;
 };
 
 /**
@@ -584,6 +585,8 @@ private:
             invalidate_single_range(rit->first, rit->second);
             rit = m_ranges.erase(rit);
         }
+        if (m_initiator != nullptr) m_initiator->initiator_tlb_flush_all_cpus();
+        else m_cpu.tlb_flush_all_cpus();
     }
 
 public:
