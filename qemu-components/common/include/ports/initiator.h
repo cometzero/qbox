@@ -30,6 +30,7 @@
 #include <tlm-extensions/qemu-instance-hint.h>
 #include <tlm-extensions/qemu-mr-hint.h>
 #include <tlm-extensions/exclusive-access.h>
+#include <tlm-extensions/request-context.h>
 #include <tlm-extensions/shmem_extension.h>
 #include <tlm-extensions/qemu-memtx-attrs.h>
 #include <tlm-extensions/qemu-memtx-attr-extensions.h>
@@ -84,6 +85,7 @@ protected:
     QemuInstance* m_inst = nullptr;
     std::unique_ptr<QemuInstanceHintTlmExtension> m_instance_hint;
     QemuInitiatorIface* m_initiator = nullptr;
+    RequestContext m_request_context;
     gs::runonsysc m_on_sysc;
     int reentrancy = 0;
 
@@ -256,8 +258,18 @@ protected:
          * b_transport).
          */
         trans.set_address(addr);
-        if (!check_qemu_mr_hint(trans)) {
-            if (trans.is_dmi_allowed()) check_dmi_hint_locked(trans);
+        if (!check_qemu_mr_hint(trans) && trans.is_dmi_allowed()) {
+            RequestContextTlmExtension* context_ext = nullptr;
+            trans.get_extension(context_ext);
+            RequestAccessPath previous_path = RequestAccessPath::UNKNOWN;
+            if (context_ext != nullptr) {
+                previous_path = context_ext->get_context().access_path;
+                context_ext->set_access_path(RequestAccessPath::DMI);
+            }
+            check_dmi_hint_locked(trans);
+            if (context_ext != nullptr) {
+                context_ext->set_access_path(previous_path);
+            }
         }
 
         if (m_initiator != nullptr) m_initiator->initiator_set_local_time(now);
@@ -285,11 +297,16 @@ protected:
 
         init_payload(trans, command, addr, val, size);
         QemuMemTxAttrExtensions attr_exts(trans, attrs);
+        RequestContextTlmExtension context_ext(
+            normalize_qemu_request_context(m_request_context, attrs.secure,
+                                           RequestAccessPath::REGULAR));
+        trans.set_extension(&context_ext);
 
         if (trans.get_extension<ExclusiveAccessTlmExtension>()) {
             /* in the case of an exclusive access keep the iolock (and assume NO side-effects)
              * clearly dangerous, but exclusives are not guaranteed to work on IO space anyway
              */
+            context_ext.set_access_path(RequestAccessPath::DIRECT);
             do_direct_access(trans);
         } else {
             std::unique_lock<std::recursive_mutex> io_lock(m_inst->g_rec_qemu_io_lock, std::try_to_lock);
@@ -307,15 +324,19 @@ protected:
 
             /* Force re-entrant code to use a direct access (safe for reentrancy with no side effects) */
             if (reentrancy > 1) {
+                context_ext.set_access_path(RequestAccessPath::REENTRANT);
                 do_direct_access(trans);
             } else if (attrs.debug) {
+                context_ext.set_access_path(RequestAccessPath::DEBUG);
                 do_debug_access(trans);
             } else {
+                context_ext.set_access_path(RequestAccessPath::REGULAR);
                 do_regular_access(trans);
             }
 
             reentrancy--;
         }
+        trans.clear_extension(&context_ext);
         trans.clear_extension(m_instance_hint.get());
         if (m_initiator != nullptr) m_initiator->initiator_tidy_tlm_payload(trans);
 
@@ -330,6 +351,9 @@ protected:
     }
 
 public:
+    void set_request_context(const RequestContext& context) { m_request_context = context; }
+    const RequestContext& get_request_context() const { return m_request_context; }
+
     MemTxResult qemu_io_read(uint64_t addr, uint64_t* val, unsigned int size, MemTxAttrs attrs)
     {
         return qemu_io_access(tlm::TLM_READ_COMMAND, addr, val, size, attrs);
@@ -449,6 +473,10 @@ public:
         uint64_t temp;
         init_payload(trans, tlm::TLM_IGNORE_COMMAND, current_addr, &temp, 0);
         trans.set_dmi_allowed(true);
+        RequestContext dmi_context = m_request_context;
+        dmi_context.access_path = RequestAccessPath::DMI;
+        RequestContextTlmExtension request_context_ext(dmi_context);
+        trans.set_extension(&request_context_ext);
 
         while (current_addr < addr + len) {
             tlm::tlm_dmi dmi_data = check_dmi_hint_locked(trans);
@@ -467,6 +495,7 @@ public:
             trans.set_address(current_addr);
         }
 
+        trans.clear_extension(&request_context_ext);
         trans.clear_extension(m_instance_hint.get());
         if (m_initiator != nullptr) m_initiator->initiator_tidy_tlm_payload(trans);
     }
