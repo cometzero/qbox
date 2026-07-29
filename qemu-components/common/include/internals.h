@@ -10,8 +10,10 @@
 #define _LIBQEMU_CXX_INTERNALS_
 
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 
 #include <libqemu/libqemu.h>
 #include <libqemu-cxx/libqemu-cxx.h>
@@ -94,6 +96,8 @@ private:
     LibQemuObjectCallback<std::function<void(int*)>> m_iommu_num_indexes_cbs;
     LibQemuObjectCallback<CpuRiscv64::MipUpdateCallbackFn> m_riscv_mip_update_cbs;
     std::vector<std::shared_ptr<Gpio::GpioProxy>> m_gpio_proxies;
+    LibQemu::VmStateCallbackFn m_vm_state_cb;
+    std::mutex m_vm_state_cb_mutex;
 
     std::vector<LibQemuObjectCallbackBase*> m_cbs{
         &m_cpu_end_of_loop_cbs,      &m_cpu_pc_entry_cbs,      &m_cpu_kick_cbs,          &m_iommu_translate_cbs,
@@ -136,6 +140,23 @@ public:
     }
 
     void retain_gpio_proxy(std::shared_ptr<Gpio::GpioProxy> proxy) { m_gpio_proxies.push_back(std::move(proxy)); }
+    void set_vm_state_callback(LibQemu::VmStateCallbackFn cb)
+    {
+        std::lock_guard<std::mutex> lock(m_vm_state_cb_mutex);
+        m_vm_state_cb = std::move(cb);
+    }
+
+    void call_vm_state_callback(bool running)
+    {
+        LibQemu::VmStateCallbackFn cb;
+        {
+            std::lock_guard<std::mutex> lock(m_vm_state_cb_mutex);
+            cb = m_vm_state_cb;
+        }
+        if (cb) {
+            cb(running);
+        }
+    }
 };
 
 } // namespace qemu
