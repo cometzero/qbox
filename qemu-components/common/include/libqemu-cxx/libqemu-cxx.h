@@ -144,6 +144,7 @@ public:
     void lock_iothread();
     void unlock_iothread();
     bool is_iothread_locked() const;
+    bool iothread_locked() { return is_iothread_locked(); }
 
     RcuReadLock rcu_read_lock_new();
 
