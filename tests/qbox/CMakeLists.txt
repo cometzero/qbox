@@ -1,22 +1,4 @@
-list(APPEND QBOX_CPU_TEST_SYNC_POLICY_COMBINATION
-    tlm2
-    tlm2-icount
-    multithread
-    multithread-quantum
-    multithread-unconstrained
-    multithread-single
-    )
-
-list(APPEND QBOX_CPU_TEST_NUM_CPU_COMBINATION
-    1
-    2
-    4
-    # 8
-    # 16
-    32
-    # 64
-    # 128
-    )
+get_filename_component(QBOX_TEST_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 
     list(APPEND SKIP_TESTS
         "riscv.*num-cpu=[^2]"                                                     # reduce redundency
@@ -156,9 +138,6 @@ list(APPEND QBOX_CPU_TEST_NUM_CPU_COMBINATION
             FIRMWARE_BIN_PATH="${CMAKE_CURRENT_BINARY_DIR}/${fw_name}.bin")
     endfunction()
 
-    #To disable MCIPS tests: pass -DQBOX_ENABLE_MCIPS_TESTS=OFF at configure time
-    option(QBOX_ENABLE_MCIPS_TESTS "Enable mcips=true test variants" ON)
-
 function(qbox_add_cpu_test_executable target)
     add_executable(${target} ${ARGN})
 
@@ -174,13 +153,13 @@ function(qbox_add_cpu_test_executable target)
         )
     endif()
 
-    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/tests/qbox/include)
+    target_include_directories(${target} PRIVATE ${QBOX_TEST_SOURCE_DIR}/tests/qbox/include)
 
     target_link_libraries(${target}
         PRIVATE
-        cpu_arm_cortexA53 qemu_cpu_hexagon cpu_riscv32
+        ${QBOX_CPU_TEST_ARCH_LIBS}
         global_peripheral_initiator router reset_gpio gs_memory smmu500 pass
-        exclusive_monitor display plic_sifive qbox-common hexagon_globalreg
+        exclusive_monitor display qbox-common
     )
 endfunction()
 
@@ -281,6 +260,12 @@ function(qbox_add_cpu_test target timeout_s)
           endif()
           foreach(num_cpu ${QBOX_CPU_TEST_NUM_CPU_COMBINATION})
             set(test_name ${target}:sync-pol=${sync_pol}:num-cpu=${num_cpu}:icount=${icount}:threading=${threading}:accel=${accel}:time_sync_strategy=${time_sync_strategy})
+            set(icount_args "")
+            if(icount)
+                list(APPEND icount_args
+                    -p test-bench.inst_a.icount_mips_shift=3
+                    -p test-bench.inst_b.icount_mips_shift=3)
+            endif()
 
             set (skip FALSE)
             foreach(tgt_name IN LISTS SKIP_TESTS)
@@ -308,8 +293,7 @@ function(qbox_add_cpu_test target timeout_s)
                                                  -p test-bench.num_cpu=${num_cpu}
                                                  -p test-bench.inst_a.icount=${icount}
                                                  -p test-bench.inst_b.icount=${icount}
-                                                 "$<$<STREQUAL:${icount},true>:-p;test-bench.inst_a.icount_mips_shift=3>"
-                                                 "$<$<STREQUAL:${icount},true>:-p;test-bench.inst_b.icount_mips_shift=3>"
+                                                 ${icount_args}
                                                  -p test-bench.inst_a.tcg_mode=${threading}
                                                  -p test-bench.inst_b.tcg_mode=${threading}
 

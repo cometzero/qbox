@@ -13,11 +13,11 @@ qbox_add_cpu_riscv32_test(riscv32-dmi-test    100 riscv32-dmi-test.cc)
 
 qbox_add_cpu_riscv32_test(riscv32-irq-test    100 riscv32-irq-test.cc)
 target_include_directories(riscv32-irq-test PRIVATE
-    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/qemu-components/timer/riscv_aclint_mtimer/include>)
+    $<BUILD_INTERFACE:${QBOX_TEST_SOURCE_DIR}/qemu-components/timer/riscv_aclint_mtimer/include>)
 
 qbox_add_cpu_riscv32_test(riscv32-qtimer-test 100 riscv32-qtimer-test.cc)
 target_include_directories(riscv32-qtimer-test PRIVATE
-    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/qemu-components/timer/riscv_aclint_mtimer/include>)
+    $<BUILD_INTERFACE:${QBOX_TEST_SOURCE_DIR}/qemu-components/timer/riscv_aclint_mtimer/include>)
 
 # This fixture uses one CPU and its sibling CLIC, rather than the two-instance
 # CPU matrix. Keep the existing RV32 matrix filter unchanged for other tests.
