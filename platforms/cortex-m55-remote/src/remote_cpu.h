@@ -36,7 +36,7 @@ public:
         , m_gdb_port("gdb_port", 0, "GDB port")
         , m_qemu_inst(qemu_inst)
         , m_router("router")
-        , m_nvic("nvic", m_qemu_inst)
+        , m_nvic("nvic", m_qemu_inst, true)
         , m_cpu("cpu", m_qemu_inst, m_nvic)
     {
         unsigned int m_irq_num = m_broker.get_param_handle(std::string(this->name()) + ".nvic.num_irq")
