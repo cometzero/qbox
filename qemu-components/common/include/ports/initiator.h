@@ -87,6 +87,7 @@ protected:
     std::unique_ptr<QemuInstanceHintTlmExtension> m_instance_hint;
     QemuInitiatorIface* m_initiator = nullptr;
     RequestContext m_request_context;
+    bool m_requester_id_from_qemu = false;
     gs::runonsysc m_on_sysc;
     int reentrancy = 0;
 
@@ -259,7 +260,7 @@ protected:
          * b_transport).
          */
         trans.set_address(addr);
-        if (!check_qemu_mr_hint(trans) && trans.is_dmi_allowed()) {
+        if (!m_requester_id_from_qemu && !check_qemu_mr_hint(trans) && trans.is_dmi_allowed()) {
             RequestContextTlmExtension* context_ext = nullptr;
             trans.get_extension(context_ext);
             RequestAccessPath previous_path = RequestAccessPath::UNKNOWN;
@@ -301,7 +302,10 @@ protected:
         RequestContextTlmExtension context_ext(
             normalize_qemu_request_context(m_request_context, attrs.secure,
                                            attrs.user,
-                                           RequestAccessPath::REGULAR));
+                                           RequestAccessPath::REGULAR,
+                                           m_requester_id_from_qemu
+                                               ? attrs.requester_id
+                                               : std::numeric_limits<uint32_t>::max()));
         trans.set_extension(&context_ext);
 
         if (trans.get_extension<ExclusiveAccessTlmExtension>()) {
@@ -355,6 +359,7 @@ protected:
 public:
     void set_request_context(const RequestContext& context) { m_request_context = context; }
     const RequestContext& get_request_context() const { return m_request_context; }
+    void set_requester_id_from_qemu(bool enable) { m_requester_id_from_qemu = enable; }
 
     MemTxResult qemu_io_read(uint64_t addr, uint64_t* val, unsigned int size, MemTxAttrs attrs)
     {
