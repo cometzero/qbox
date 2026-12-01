@@ -6,7 +6,6 @@
 #include <string>
 #include <thread>
 
-#include <boost/asio.hpp>
 #include <cci_configuration>
 #include <systemc>
 
@@ -17,6 +16,12 @@
 #include <cstring>
 
 #include "test/test.h"
+
+#ifdef CROW_USE_BOOST
+namespace net = boost::asio;
+#else
+namespace net = asio;
+#endif
 
 class DummyRuntimeActionService : public sc_core::sc_module, public gs::RuntimeActionService
 {
@@ -122,16 +127,16 @@ struct HttpResponse {
 HttpResponse request(uint16_t port, const std::string& method, const std::string& path,
                      const std::string& body = std::string())
 {
-    boost::asio::io_context context;
-    boost::asio::ip::tcp::socket socket(context);
-    boost::system::error_code error;
+    net::io_context context;
+    net::ip::tcp::socket socket(context);
+    crow::error_code error;
     for (unsigned attempt = 0; attempt < 100; ++attempt) {
-        socket.connect({ boost::asio::ip::make_address("127.0.0.1"), port }, error);
+        socket.connect({ net::ip::make_address("127.0.0.1"), port }, error);
         if (!error) {
             break;
         }
         socket.close();
-        socket = boost::asio::ip::tcp::socket(context);
+        socket = net::ip::tcp::socket(context);
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     if (error) {
@@ -147,13 +152,13 @@ HttpResponse request(uint16_t port, const std::string& method, const std::string
                        << "Content-Length: " << body.size() << "\r\n";
     }
     request_stream << "\r\n" << body;
-    boost::asio::write(socket, boost::asio::buffer(request_stream.str()));
+    net::write(socket, net::buffer(request_stream.str()));
 
-    boost::asio::streambuf response_buffer;
-    while (boost::asio::read(socket, response_buffer, boost::asio::transfer_at_least(1), error)) {
+    net::streambuf response_buffer;
+    while (net::read(socket, response_buffer, net::transfer_at_least(1), error)) {
     }
-    if (error != boost::asio::error::eof) {
-        throw boost::system::system_error(error);
+    if (error != net::error::eof) {
+        throw std::runtime_error(error.message());
     }
 
     std::istream response_stream(&response_buffer);

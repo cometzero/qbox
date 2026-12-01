@@ -7,7 +7,7 @@ install(TARGETS runtime_action_service EXPORT qqvpTargets)
 
 gs_create_dymod(monitor)
 if(TARGET Crow::Crow)
-    target_link_libraries(monitor PRIVATE Crow::Crow)
+    target_link_libraries(monitor PUBLIC Crow::Crow)
 endif()
 target_link_libraries(monitor PUBLIC runtime_action_service)
 

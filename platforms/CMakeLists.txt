@@ -15,7 +15,9 @@ else()
 endif()
 
 target_link_libraries(platforms-vp
+    PRIVATE
     qbox-common
+    rpc
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "/etc/lsb-release")
