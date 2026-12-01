@@ -27,23 +27,6 @@ class SingleTcgFiveCpuShutdownTest : public CpuTestBenchBase
 {
     static constexpr int NUM_CPUS = 5;
     static constexpr int NUM_WRITES = 10;
-    static constexpr const char* FIRMWARE = R"(
-        _start:
-            ldr x1, =0x%08)" PRIx64 R"(
-            mrs x0, mpidr_el1
-            and x0, x0, #0xff
-            lsl x0, x0, #3
-            add x1, x1, x0
-            mov x0, #0
-        loop:
-            str x0, [x1]
-            add x0, x0, #1
-            cmp x0, #%d
-            b.ne loop
-        end:
-            wfi
-            b end
-    )";
 
     QemuInstanceManager m_inst_manager;
     QemuInstance m_inst;
@@ -64,12 +47,8 @@ public:
         , m_tester("tester", *this)
         , m_keepalive("keepalive")
     {
-        char firmware[1024];
-
         m_keepalive.async_attach_suspending();
-        std::snprintf(firmware, sizeof(firmware), FIRMWARE,
-                      CpuTesterMmio::MMIO_ADDR, NUM_WRITES);
-        set_firmware(firmware);
+        load_firmware_binary<uint64_t>(FIRMWARE_BIN_PATH, MEM_ADDR, { CpuTesterMmio::MMIO_ADDR, NUM_WRITES });
 
         for (int i = 0; i < NUM_CPUS; ++i) {
             m_cpus[i].p_mp_affinity = i;
@@ -113,8 +92,6 @@ public:
         }
     }
 };
-
-constexpr const char* SingleTcgFiveCpuShutdownTest::FIRMWARE;
 
 static int live_qemu_threads()
 {

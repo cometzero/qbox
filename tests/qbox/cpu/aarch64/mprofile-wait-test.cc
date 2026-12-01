@@ -15,6 +15,7 @@ class MProfileWaitTest : public CpuTestBenchBase
 {
     QemuInstanceManager m_manager;
     QemuInstance m_inst;
+    nvic_armv7m m_nvic;
     cpu_arm_cortexM55 m_cpu;
     CpuTesterMmio m_tester;
     global_peripheral_initiator m_gpi;
@@ -27,67 +28,6 @@ class MProfileWaitTest : public CpuTestBenchBase
     std::condition_variable m_stop;
     bool m_stopping = false;
     std::thread m_clock;
-
-    void load_firmware()
-    {
-        /* PRIMASK prevents exception entry, but an enabled pending IRQ wakes WFI.
-         * IRQ 1 stays disabled: SEVONPEND may wake WFE, never WFI. */
-        const char* assembly = R"(
-            cpsid i
-            ldr r4, =0x80000000
-            ldr r5, =0xe000e280
-            ldr r6, =0xe000e100
-            movs r0, #1
-            str r0, [r6]
-            sev
-            movs r0, #1
-            str r0, [r4]
-            wfi
-            bl irq_released
-            movs r0, #1
-            str r0, [r5]
-            wfe
-            ldr r6, =0xe000ed10
-            movs r0, #16
-            str r0, [r6]
-            movs r0, #2
-            str r0, [r4]
-            wfe
-            bl irq_released
-            movs r0, #2
-            str r0, [r5]
-            movs r0, #3
-            str r0, [r4]
-            wfe
-            bl irq_released
-            movs r0, #2
-            str r0, [r5]
-            sev
-            movs r0, #4
-            str r0, [r4]
-            wfi
-            movs r0, #5
-            str r0, [r4]
-        done:
-            b done
-        irq_released:
-            ldr r0, [r4, #4]
-            cmp r0, #0
-            bne irq_released
-            bx lr
-        )";
-        ks_engine* ks = nullptr;
-        uint8_t* bytes = nullptr;
-        size_t size = 0, count = 0;
-        TEST_ASSERT(ks_open(KS_ARCH_ARM, KS_MODE_THUMB, &ks) == KS_ERR_OK);
-        TEST_ASSERT(ks_asm(ks, assembly, 0x100, &bytes, &size, &count) == KS_ERR_OK);
-        TEST_ASSERT(size != 0);
-        m_mem.load.ptr_load(bytes, 0x100, size);
-        ks_free(bytes);
-        ks_close(ks);
-        uint8_t vectors[] = {0x00, 0xf0, 0x03, 0x00, 0x01, 0x01, 0x00, 0x00};
-        m_mem.load.ptr_load(vectors, 0, sizeof(vectors));
-    }
 
     void await_phase(unsigned phase)
     {
@@ -156,7 +96,8 @@ public:
         : CpuTestBenchBase(n, qemu::Target::AARCH64)
         , m_manager("manager")
         , m_inst("inst", &m_manager, qemu::Target::AARCH64)
-        , m_cpu("cpu", m_inst)
+        , m_nvic("nvic", m_inst, true)
+        , m_cpu("cpu", m_inst, m_nvic)
         , m_tester("tester", *this)
         , m_gpi("gpi", m_inst, m_cpu)
         , m_irq("irq")
@@ -171,10 +112,10 @@ public:
         m_reset.bind(m_cpu.reset);
         m_router.add_initiator(m_cpu.socket);
         m_router.add_initiator(m_gpi.m_initiator);
-        m_router.add_target(m_cpu.m_nvic.socket, 0xe000e000, 0x21000);
-        m_irq.bind(m_cpu.m_nvic.irq_in[0]);
-        m_event_irq.bind(m_cpu.m_nvic.irq_in[1]);
-        load_firmware();
+        m_router.add_target(m_nvic.socket, 0xe000e000, 0x21000);
+        m_irq.bind(m_nvic.irq_in[0]);
+        m_event_irq.bind(m_nvic.irq_in[1]);
+        load_firmware_binary(FIRMWARE_BIN_PATH, MEM_ADDR);
         SC_THREAD(observe);
         m_cpu.reset_cb(false);
     }

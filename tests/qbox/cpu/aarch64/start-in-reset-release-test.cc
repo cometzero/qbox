@@ -21,23 +21,6 @@ class CpuArmStartInResetReleaseTest : public CpuTestBenchBase
 {
     static constexpr size_t CPU_COUNT = 4;
     static constexpr unsigned int RELEASE_ROUNDS = 8;
-    static constexpr const char* FIRMWARE = R"(
-        _start:
-            ldr x1, =0x%08)" PRIx64 R"(
-            mrs x2, mpidr_el1
-            and x2, x2, #0xff
-            lsl x0, x2, #3
-            add x1, x1, x0
-            mov x0, #1
-            str x0, [x1]
-            cbz x2, busy
-        end:
-            wfi
-            b end
-        busy:
-            add x3, x3, #1
-            b busy
-    )";
 
     QemuInstanceManager m_inst_manager;
     QemuInstance m_inst;
@@ -69,8 +52,6 @@ public:
         , m_keepalive("keepalive")
         , m_cpu_write("cpu_write")
     {
-        char firmware[512];
-
         TEST_ASSERT(m_inst.manages_start_in_reset_release());
         m_keepalive.async_attach_suspending();
 
@@ -89,8 +70,7 @@ public:
         m_router.add_initiator(m_gpi.m_initiator);
         m_instance_reset.bind(m_inst.reset);
 
-        std::snprintf(firmware, sizeof(firmware), FIRMWARE, CpuTesterMmio::MMIO_ADDR);
-        set_firmware(firmware);
+        load_firmware_binary<uint64_t>(FIRMWARE_BIN_PATH, MEM_ADDR, { CpuTesterMmio::MMIO_ADDR });
 
         SC_THREAD(release_cpus);
         m_cpus[0].reset_cb(false);
@@ -189,7 +169,5 @@ private:
         return total;
     }
 };
-
-constexpr const char* CpuArmStartInResetReleaseTest::FIRMWARE;
 
 int sc_main(int argc, char* argv[]) { return run_testbench<CpuArmStartInResetReleaseTest>(argc, argv); }

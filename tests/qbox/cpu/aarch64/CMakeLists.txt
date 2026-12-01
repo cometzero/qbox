@@ -22,6 +22,8 @@ qbox_add_cpu_aarch64_test(aarch64-smmu-router-stress-test-v2 100 smmu-router-str
 qbox_add_cpu_aarch64_test(aarch64-smmu500-secure-attrs        100 smmu500-secure-attrs.cc)
 
 qbox_add_cpu_test_executable(aarch64-start-in-reset-release-test start-in-reset-release-test.cc)
+qbox_build_firmware_bin(start-in-reset-release-test aarch64 "${CMAKE_CURRENT_SOURCE_DIR}")
+qbox_attach_firmware(aarch64-start-in-reset-release-test start-in-reset-release-test)
 if(TARGET aarch64-start-in-reset-release-test)
     add_test(
         NAME aarch64-start-in-reset-release-test
@@ -39,6 +41,8 @@ endif()
 qbox_add_cpu_test_executable(
     aarch64-single-tcg-five-cpu-shutdown-test
     single-tcg-five-cpu-shutdown-test.cc)
+qbox_build_firmware_bin(single-tcg-five-cpu-shutdown-test aarch64 "${CMAKE_CURRENT_SOURCE_DIR}")
+qbox_attach_firmware(aarch64-single-tcg-five-cpu-shutdown-test single-tcg-five-cpu-shutdown-test)
 if(TARGET aarch64-single-tcg-five-cpu-shutdown-test)
     add_test(
         NAME aarch64-single-tcg-five-cpu-shutdown-test
@@ -55,6 +59,8 @@ if(TARGET aarch64-single-tcg-five-cpu-shutdown-test)
 endif()
 
 qbox_add_cpu_test_executable(aarch64-managed-timer-wfi-test managed-timer-wfi-test.cc)
+qbox_build_firmware_bin(managed-timer-wfi-test aarch64 "${CMAKE_CURRENT_SOURCE_DIR}")
+qbox_attach_firmware(aarch64-managed-timer-wfi-test managed-timer-wfi-test)
 if(TARGET aarch64-managed-timer-wfi-test)
     target_link_libraries(aarch64-managed-timer-wfi-test PRIVATE
         arm_gicv3 qemu_arm_arch_timer_mmio)
@@ -87,6 +93,8 @@ endif()
 if(UNIX)
     qbox_add_cpu_test_executable(aarch64-managed-uart-fifo-wfi-test
                                  managed-uart-fifo-wfi-test.cc)
+    qbox_build_firmware_bin(managed-uart-fifo-wfi-test aarch64 "${CMAKE_CURRENT_SOURCE_DIR}")
+    qbox_attach_firmware(aarch64-managed-uart-fifo-wfi-test managed-uart-fifo-wfi-test)
     if(TARGET aarch64-managed-uart-fifo-wfi-test)
         target_link_libraries(aarch64-managed-uart-fifo-wfi-test PRIVATE
             arm_gicv3 uart-pl011 char_backend_file)
@@ -142,6 +150,8 @@ endif()
 
 # Cortex-M uses the aarch64 libqemu target, but executes Thumb firmware.
 qbox_add_cpu_test_executable(mprofile-wait-test mprofile-wait-test.cc)
+qbox_build_firmware_bin(mprofile-wait-test thumb "${CMAKE_CURRENT_SOURCE_DIR}")
+qbox_attach_firmware(mprofile-wait-test mprofile-wait-test)
 target_link_libraries(mprofile-wait-test PRIVATE cpu_arm_cortexM55)
 foreach(tcg_mode IN ITEMS SINGLE MULTI)
     add_test(NAME mprofile-wait-${tcg_mode}

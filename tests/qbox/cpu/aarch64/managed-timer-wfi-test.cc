@@ -41,108 +41,6 @@ class CpuArmManagedTimerWfiTest : public CpuTestBenchBase
     static constexpr unsigned int TIMER_SPI = 49;
     static constexpr unsigned int TIMER_INTID = 32 + TIMER_SPI;
 
-    static constexpr const char* FIRMWARE = R"(
-        _start:
-            ldr x10, =0x%08)" PRIx64 R"(
-            ldr x11, =0x%08)" PRIx64 R"(
-            ldr x12, =0x%08)" PRIx64 R"(
-            ldr x13, =0x%08)" PRIx64 R"(
-
-            // Wake the Redistributor before enabling interrupt delivery.
-            sub x14, x12, #0x10000
-            ldr w0, [x14, #0x14]
-            bic w0, w0, #2
-            str w0, [x14, #0x14]
-        wait_children_awake:
-            ldr w0, [x14, #0x14]
-            tst w0, #4
-            b.ne wait_children_awake
-
-            msr spsel, #1
-            adr x0, vectors
-            msr vbar_el1, x0
-
-            mov x0, #1
-            msr icc_sre_el1, x0
-            isb
-            mov x0, #0xff
-            msr icc_pmr_el1, x0
-            mov x0, #1
-            msr icc_igrpen1_el1, x0
-
-            mov x0, #2
-            str w0, [x11]
-            mov x0, #(1 << 17)
-            str w0, [x11, #0x88]
-            str w0, [x11, #0x108]
-            mov x0, #0
-            str x0, [x11, #0x6288]
-
-            mov x0, #1
-            str x0, [x10]
-
-            ldr x0, =%u
-            cbz x0, idle
-            str w0, [x13, #0x28]
-            mov x0, #1
-            str w0, [x13, #0x2c]
-            mov x0, #4
-            str x0, [x10]
-            msr daifclr, #2
-        idle:
-            wfi
-            b idle
-
-        .balign 2048
-        vectors:
-            b unexpected
-        .balign 128
-            b unexpected
-        .balign 128
-            b unexpected
-        .balign 128
-            b unexpected
-        .balign 128
-            b unexpected
-        .balign 128
-            b irq_handler
-        .balign 128
-            b unexpected
-        .balign 128
-            b unexpected
-        .balign 128
-            b unexpected
-        .balign 128
-            b unexpected
-        .balign 128
-            b unexpected
-        .balign 128
-            b unexpected
-        .balign 128
-            b unexpected
-        .balign 128
-            b unexpected
-        .balign 128
-            b unexpected
-        .balign 128
-            b unexpected
-
-        irq_handler:
-            mrs x0, icc_iar1_el1
-            cmp x0, #%u
-            b.ne unexpected
-            mov x1, #0
-            str w1, [x13, #0x2c]
-            mov x1, #2
-            str x1, [x10]
-            msr icc_eoir1_el1, x0
-            eret
-
-        unexpected:
-            mov x0, #3
-            str x0, [x10]
-            b unexpected
-    )";
 
     cci::cci_param<uint64_t> p_timer_ticks;
     cci::cci_param<bool> p_expect_timer_wake;
@@ -187,8 +85,6 @@ public:
         , m_terminal("terminal")
         , m_watchdog_timeout("watchdog_timeout")
     {
-        char firmware[8192];
-
         TEST_ASSERT(m_inst.manages_start_in_reset_release());
         TEST_ASSERT(m_gic.redist_iface.size() == 1);
         m_keepalive.async_attach_suspending();
@@ -217,12 +113,9 @@ public:
         m_gic.virq_out[0].bind(m_cpu.virq_in);
         m_gic.vfiq_out[0].bind(m_cpu.vfiq_in);
 
-        std::snprintf(firmware, sizeof(firmware), FIRMWARE,
-                      CpuTesterMmio::MMIO_ADDR, GICD_BASE,
-                      GICR_BASE + 0x10000, TIMER_BASE + 0x10000,
-                      static_cast<unsigned int>(p_timer_ticks.get_value()),
-                      TIMER_INTID);
-        set_firmware(firmware);
+        load_firmware_binary<uint64_t>(FIRMWARE_BIN_PATH, MEM_ADDR,
+                                       { CpuTesterMmio::MMIO_ADDR, GICD_BASE, GICR_BASE + 0x10000,
+                                         TIMER_BASE + 0x10000, p_timer_ticks.get_value(), TIMER_INTID });
 
         SC_THREAD(observe);
         m_cpu.reset_cb(false);
@@ -355,8 +248,6 @@ public:
         TEST_FAIL("Unexpected DMI request");
     }
 };
-
-constexpr const char* CpuArmManagedTimerWfiTest::FIRMWARE;
 
 int sc_main(int argc, char* argv[])
 {
