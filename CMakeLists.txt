@@ -51,6 +51,9 @@ endif()
 
 
 set(CMAKE_CXX_STANDARD 17 CACHE STRING "C++ standard to build all targets.")
+if(CMAKE_CXX_STANDARD LESS 17)
+    set(CMAKE_CXX_STANDARD 17)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON CACHE BOOL "The with CMAKE_CXX_STANDARD selected C++ standard is a requirement.")
 set(GIT_BRANCH "main" CACHE STRING "Git branch from which to clone all gs repositoies")
 set(PKG_LOCK "package-lock.cmake" CACHE STRING "Package lock which will be used by the user")
@@ -379,6 +382,7 @@ add_library(${PROJECT_NAME} SHARED
         # qemu_srcs should be empty if WITHOUT_QEMU is set
         ${qemu_srcs}
 )
+target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
 
 build_lua()
 
@@ -392,13 +396,6 @@ endif()
 if (NOT WITHOUT_QEMU)
     if(QBOX_USE_SYSTEM_LIBQEMU)
         find_package(libqemu CONFIG REQUIRED)
-        if(NOT TARGET libqemu)
-            if(TARGET libqemu::libqemu)
-                add_library(libqemu ALIAS libqemu::libqemu)
-            else()
-                message(FATAL_ERROR "The libqemu package did not define a libqemu target")
-            endif()
-        endif()
     else()
         # TODO: Remove the "hack" in the future, once support for Ubuntu 20 can be
         # dropped. A fix for it was added in CMake 3.18, but the default version of
@@ -413,10 +410,6 @@ if (NOT WITHOUT_QEMU)
             GIT_SHALLOW TRUE
             GIT_SUBMODULES "CMakeLists.txt"
         )
-    endif()
-
-    if(TARGET libqemu)
-        target_link_libraries(qbox-common INTERFACE libqemu)
     endif()
 
     target_include_directories(

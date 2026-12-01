@@ -1,9 +1,9 @@
 add_executable(monitor-runtime-api-tests monitor-runtime-api-tests.cc)
 target_include_directories(monitor-runtime-api-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../qbox/include)
-target_link_libraries(monitor-runtime-api-tests PRIVATE monitor ${TARGET_LIBS})
+target_link_libraries(monitor-runtime-api-tests PRIVATE monitor qbox-common)
 
 add_executable(monitor-runtime-config-tests monitor-runtime-config-tests.cc)
-target_link_libraries(monitor-runtime-config-tests PRIVATE monitor gtest gmock ${TARGET_LIBS})
+target_link_libraries(monitor-runtime-config-tests PRIVATE monitor gtest gmock qbox-common)
 add_test(NAME monitor-runtime-config-tests COMMAND monitor-runtime-config-tests)
 set_tests_properties(monitor-runtime-config-tests PROPERTIES TIMEOUT 20 LABELS "runtime-injection")
 
