@@ -18,7 +18,6 @@
 #include "tlm-extensions/qemu-cpu-hint.h"
 #include "tlm-extensions/qemu-memtx-aggregate.h"
 #include "tlm-extensions/qemu-mr-hint.h"
-#include "tlm-extensions/qemu-memtx-attrs.h"
 #include <tlm_sockets_buswidth.h>
 
 class TlmTargetToQemuBridge : public tlm::tlm_fw_transport_if<>
@@ -101,7 +100,6 @@ public:
         uint64_t qemu_addr = addr;
         uint64_t* data = reinterpret_cast<uint64_t*>(trans.get_data_ptr());
         unsigned int size = trans.get_data_length();
-        MemTxAttrs attrs;
         MemTxResult res;
         qemu::Cpu current_cpu_save;
 
@@ -110,24 +108,7 @@ public:
             return;
         }
 
-        if (const auto* ext = trans.get_extension<QemuMemTxAttrsTlmExtension>()) attrs = ext->get_attrs();
-        if (const auto* ext = trans.get_extension<gs::QemuMemTxSecureTlmExtension>()) attrs.secure = ext->value;
-        if (const auto* ext = trans.get_extension<gs::QemuMemTxSpaceTlmExtension>()) {
-            attrs.space = static_cast<uint8_t>(ext->value);
-        }
-        if (const auto* ext = trans.get_extension<gs::QemuMemTxUserTlmExtension>()) attrs.user = ext->value;
-        if (const auto* ext = trans.get_extension<gs::QemuMemTxMemoryTlmExtension>()) attrs.memory = ext->value;
-        if (const auto* ext = trans.get_extension<gs::QemuMemTxDebugTlmExtension>()) attrs.debug = ext->value;
-        if (const auto* ext = trans.get_extension<gs::QemuMemTxRequesterIdTlmExtension>()) {
-            attrs.requester_id = ext->value;
-        }
-        if (const auto* ext = trans.get_extension<gs::QemuMemTxPidTlmExtension>()) attrs.pid = ext->value;
-        if (const auto* ext = trans.get_extension<gs::QemuMemTxAddressTypeTlmExtension>()) {
-            attrs.address_type = ext->value;
-        }
-        if (const auto* ext = trans.get_extension<gs::QemuMemTxUnspecifiedTlmExtension>()) {
-            attrs.unspecified = ext->value;
-        }
+        const auto attrs = qemu_memtx_attrs_from_tlm(trans);
 
         current_cpu_save = push_current_cpu(trans);
 
