@@ -79,7 +79,6 @@ class IOMMUMemoryRegion;
 class AddressSpace;
 class MemoryListener;
 class Gpio;
-class Clock;
 class Timer;
 class Bus;
 class Chardev;
@@ -398,16 +397,6 @@ public:
     }
 };
 
-class Clock : public Object
-{
-public:
-    Clock() = default;
-    Clock(const Clock&) = default;
-    Clock(const Object& o): Object(o) {}
-
-    bool update_hz(uint64_t hz);
-};
-
 class MemoryRegionOps
 {
 public:
@@ -569,7 +558,7 @@ public:
         uint64_t translated_addr;
         uint64_t addr_mask;
         IOMMUAccessFlags perm;
-        uint32_t pasid;
+        uint32_t pasid = 0;
     };
 
     struct TranslationContext {
@@ -893,6 +882,8 @@ public:
     Clock() = default;
     Clock(const Clock&) = default;
     Clock(const Object& o): Object(o) {}
+
+    bool update_hz(uint64_t hz);
 };
 
 class PCIeDevice : public Device

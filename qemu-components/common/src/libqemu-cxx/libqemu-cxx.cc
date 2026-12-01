@@ -144,9 +144,7 @@ Object LibQemu::object_new(const char* type_name, const char* id)
 
 Clock LibQemu::clock_new(const Object& parent, const char* name)
 {
-    QemuClock* clock = m_int->exports().clock_new(parent.get_qemu_obj(), name);
-    Object object(reinterpret_cast<QemuObject*>(clock), m_int);
-    return Clock(object);
+    return clock_new(parent.get_qemu_obj(), name);
 }
 
 bool Clock::update_hz(uint64_t hz)
