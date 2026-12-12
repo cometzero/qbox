@@ -495,7 +495,7 @@ protected:
                 wait_for_work();
             }
         } else {
-            while (!m_cpu.can_run() && !m_finished) {
+            while (!can_run() && !m_finished) {
                 if (!m_coroutines && !m_inst.is_tcg_enabled()) {
                     // For hardware accelerators (KVM/HVF), break back into the
                     // QEMU loop so the vCPU thread can handle signals delivered
@@ -532,7 +532,7 @@ protected:
          * on the first call of run_loop(). Give it a second chance.
          */
         for (int i = 0; i < m_inst.number_devices(); i++) {
-            if ((m_inst.get().get_virtual_clock() == last_vclock) && (m_cpu.can_run())) {
+            if ((m_inst.get().get_virtual_clock() == last_vclock) && can_run()) {
                 m_cpu.loop();
             } else
                 break;
@@ -950,7 +950,8 @@ public:
         m_cpu.clear_callbacks();
 
         if (m_coroutines) {
-            // can't join or wait for sc_event
+            /* SystemC will not dispatch this CPU again to acknowledge a stop. */
+            m_cpu.set_soft_stopped(true);
             m_inst.get().unlock_iothread();
             return;
         }
@@ -973,10 +974,16 @@ public:
         std::lock_guard<std::mutex> lock(m_can_delete);
     }
 
-    /* NB this is usd to determin if this cpu can run in SINGLE mode
-     * for the m_inst.can_run calculation
-     */
-    bool can_run() override { return m_cpu.can_run(); }
+    bool can_run() override
+    {
+        /* A reset-held coroutine can service queued reset work, but cannot
+         * execute guest instructions. Give SystemC control until a kick
+         * arrives so that the model driving reset can run. */
+        if (m_coroutines && m_resetting != none) {
+            return m_cpu.has_pending_control_work();
+        }
+        return m_cpu.can_run();
+    }
     void set_debug_sync_hold(bool asserted) override
     {
         update_sync_hold(DEBUG_SYNC_HOLD, asserted);

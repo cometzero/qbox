@@ -21,6 +21,11 @@ bool Cpu::loop_is_busy() { return m_int->exports().cpu_loop_is_busy(m_obj); }
 
 bool Cpu::can_run() { return m_int->exports().cpu_can_run(m_obj); }
 
+bool Cpu::has_pending_control_work()
+{
+    return m_int->exports().cpu_get_run_state(m_obj) & (LIBQEMU_CPU_STOP_REQUESTED | LIBQEMU_CPU_WORK_QUEUED);
+}
+
 void Cpu::set_soft_stopped(bool stopped) { m_int->exports().cpu_set_soft_stopped(m_obj, stopped); }
 
 void Cpu::halt(bool halted) { m_int->exports().cpu_halt(m_obj, halted); }

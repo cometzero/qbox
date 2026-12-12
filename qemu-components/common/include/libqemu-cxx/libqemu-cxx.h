@@ -799,6 +799,7 @@ public:
     bool loop_is_busy();
 
     bool can_run();
+    bool has_pending_control_work();
 
     void set_soft_stopped(bool stopped);
     void halt(bool halted);
