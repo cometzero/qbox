@@ -36,6 +36,20 @@ if(TARGET aarch64-start-in-reset-release-test)
             -p log_level=0
     )
     set_tests_properties(aarch64-start-in-reset-release-test PROPERTIES TIMEOUT 30)
+    add_test(
+        NAME aarch64-coroutine-start-in-reset-release-test
+        COMMAND $<TARGET_FILE:aarch64-start-in-reset-release-test>
+            -p test-bench.instance_reset_while_held=true
+            -p test-bench.inst.managed_start_in_reset_release=true
+            -p test-bench.inst.accel=tcg
+            -p test-bench.inst.tcg_mode=COROUTINE
+            -p test-bench.inst.sync_policy=tlm2
+            -p test-bench.inst.icount=true
+            -p test-bench.inst.icount_mips_shift=2
+            -p test-bench.inst.coroutine_slice_ns=10000
+            -p log_level=0
+    )
+    set_tests_properties(aarch64-coroutine-start-in-reset-release-test PROPERTIES TIMEOUT 30)
 endif()
 
 qbox_add_cpu_test_executable(

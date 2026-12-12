@@ -70,10 +70,13 @@ public:
         m_router.add_initiator(m_gpi.m_initiator);
         m_instance_reset.bind(m_inst.reset);
 
-        load_firmware_binary<uint64_t>(FIRMWARE_BIN_PATH, MEM_ADDR, { CpuTesterMmio::MMIO_ADDR });
+        load_firmware_binary<uint64_t>(FIRMWARE_BIN_PATH, MEM_ADDR,
+                                       { CpuTesterMmio::MMIO_ADDR, m_inst.get_tcg_mode() == QemuInstance::TCG_COROUTINE });
 
         SC_THREAD(release_cpus);
-        m_cpus[0].reset_cb(false);
+        if (m_inst.get_tcg_mode() != QemuInstance::TCG_COROUTINE) {
+            m_cpus[0].reset_cb(false);
+        }
     }
 
     void release_cpus()
@@ -81,7 +84,30 @@ public:
         sc_core::sc_unsuspendable();
         wait(sc_core::SC_ZERO_TIME);
 
+        const bool coroutine = m_inst.get_tcg_mode() == QemuInstance::TCG_COROUTINE;
+        if (coroutine) {
+            wait(10, sc_core::SC_MS);
+            m_cpus[0].reset_cb(false);
+        }
         wait(m_cpu_write);
+        if (coroutine) {
+            // A timed peripheral event must fire while the released CPU spins.
+            const auto start = m_inst.get().get_virtual_clock();
+            wait(1, sc_core::SC_US);
+            const sc_core::sc_time elapsed(m_inst.get().get_virtual_clock() - start, sc_core::SC_NS);
+            TEST_ASSERT(elapsed < sc_core::sc_time(1, sc_core::SC_MS));
+            // A device can access the global I/O region on this same host thread.
+            auto& qemu = m_inst.get();
+            auto memory = qemu.get_system_memory();
+            qemu.lock_iothread();
+            const auto write = memory->dispatch_write(MEM_ADDR + 0x200, 0x76543210U, 4, {});
+            uint64_t value = 0;
+            const auto read = memory->dispatch_read(MEM_ADDR + 0x200, &value, 4, {});
+            qemu.unlock_iothread();
+            TEST_ASSERT(write == qemu::MemoryRegionOps::MemTxOK);
+            TEST_ASSERT(read == qemu::MemoryRegionOps::MemTxOK);
+            TEST_ASSERT(value == 0x76543210U);
+        }
         std::fprintf(stderr, "RESET-TEST initial CPU0 write\n");
         TEST_ASSERT(m_writes[0] == 1);
         TEST_ASSERT(total_writes() == 1);
@@ -149,9 +175,12 @@ public:
         m_cpu_write.async_notify();
     }
 
-    uint64_t mmio_read(int, uint64_t, size_t) override
+    uint64_t mmio_read(int, uint64_t offset, size_t size) override
     {
-        TEST_FAIL("Unexpected CPU read");
+        TEST_ASSERT(m_inst.get_tcg_mode() == QemuInstance::TCG_COROUTINE);
+        TEST_ASSERT(size == sizeof(uint64_t) && (offset == 0 || offset == 16));
+        // Level 1 block descriptor, access flag set, inner-shareable, MAIR index 1.
+        return (offset / sizeof(uint64_t) << 30) | 0x705;
     }
 
     bool dmi_request(int, uint64_t, size_t, tlm::tlm_dmi&) override
