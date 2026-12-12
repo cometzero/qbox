@@ -523,9 +523,13 @@ protected:
     /*
      * Run the CPU loop. Only used in coroutine mode.
      */
-    void run_cpu_loop()
+    sc_core::sc_time run_cpu_loop()
     {
         auto last_vclock = m_inst.get().get_virtual_clock();
+        const sc_core::sc_time start(last_vclock, sc_core::SC_NS);
+        const auto now = sc_core::sc_time_stamp();
+        // A reset-held or idle instance can resume behind SystemC.
+        const auto offset = now > start ? now - start : sc_core::SC_ZERO_TIME;
         m_cpu.loop();
         /*
          * Workaround in icount mode: sometimes, the CPU does not execute
@@ -537,6 +541,7 @@ protected:
             } else
                 break;
         }
+        return offset;
     }
 
     bool guest_dmi_ptr(uint64_t address, uint64_t size, bool need_read,
@@ -704,7 +709,7 @@ protected:
     /*
      * Called after a CPU loop run. It synchronizes with the kernel.
      */
-    void sync_with_kernel()
+    void sync_with_kernel(sc_core::sc_time dispatch_offset = sc_core::SC_ZERO_TIME)
     {
         int64_t now = m_inst.get().get_virtual_clock();
 
@@ -734,8 +739,12 @@ protected:
             m_qk->start(); // we may have switched the QK off, so switch it on before setting
         }
         sc_core::sc_time sc_t = sc_core::sc_time_stamp();
-        if (sc_core::sc_time(now, sc_core::SC_NS) > sc_t) {
-            m_qk->set(sc_core::sc_time(now, sc_core::SC_NS) - sc_t);
+        const auto end = sc_core::sc_time(now, sc_core::SC_NS) + dispatch_offset;
+        if (end > sc_t) {
+            auto delay = end - sc_t;
+            if (!m_coroutines || delay > m_qk->get_local_time()) {
+                m_qk->set(delay);
+            }
         }
         // Important to allow QK to notify itself if it's waiting.
         m_qk->sync();
@@ -790,8 +799,7 @@ protected:
 
         for (; !m_finished;) {
             if (!prepare_run_cpu()) break;
-            run_cpu_loop();
-            sync_with_kernel();
+            sync_with_kernel(run_cpu_loop());
         }
     }
 
