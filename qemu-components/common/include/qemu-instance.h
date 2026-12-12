@@ -511,6 +511,8 @@ public:
     bool is_whpx_enabled() const { return p_accel.get_value() == "whpx"; }
     bool is_tcg_enabled() const { return p_accel.get_value() == "tcg"; }
 
+    bool is_icount_enabled() const { return p_icount.get_value(); }
+
     /**
      * @brief Get the TCG mode for this instance
      *

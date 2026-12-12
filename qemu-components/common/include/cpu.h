@@ -1322,6 +1322,10 @@ public:
     virtual sc_core::sc_time initiator_get_local_time() override
     {
         if (m_finished) return sc_core::SC_ZERO_TIME;
+        // Page-table walks can call into TLM before TCG can publish its instruction count.
+        if (m_inst.is_icount_enabled()) {
+            return m_qk ? m_qk->get_local_time() : sc_core::SC_ZERO_TIME;
+        }
 
         int64_t vclock_now = m_inst.get().get_virtual_clock();
         sc_core::sc_time sc_t = sc_core::sc_time_stamp();
