@@ -463,6 +463,11 @@ selected via the `tcg_mode` parameter on the QEMU instance:
 | `SINGLE` | Single-thread, separate thread | QEMU TCG runs in a separate thread from SystemC. |
 | `MULTI` | Multi-thread (default) | QEMU uses multiple TCG threads running in parallel with SystemC. Not all QEMU architectures support this. |
 
+For a `COROUTINE` instance, `coroutine_slice_ns` limits the virtual time
+between CPU deadline callbacks. The default value of zero uses the global
+SystemC quantum. A smaller positive value lets other SystemC processes
+run more frequently during guest execution.
+
 ### icount Mode
 
 QEMU supports icount mode where timing is based on

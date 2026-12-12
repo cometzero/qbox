@@ -1240,7 +1240,8 @@ public:
 
     virtual void start_of_simulation() override
     {
-        m_quantum_ns = int64_t(tlm_utils::tlm_quantumkeeper::get_global_quantum().to_seconds() * 1e9);
+        uint64_t global_ns = tlm_utils::tlm_quantumkeeper::get_global_quantum().to_seconds() * 1e9;
+        m_quantum_ns = m_inst.cpu_slice_ns(global_ns);
 
         QemuDevice::start_of_simulation();
         const bool reset_signal_asserted =

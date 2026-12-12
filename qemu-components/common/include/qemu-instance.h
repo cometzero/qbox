@@ -215,6 +215,7 @@ protected:
     cci::cci_param<bool> p_managed_start_in_reset_release;
     cci::cci_param<std::string> p_tcg_mode;
     cci::cci_param<std::string> p_sync_policy;
+    cci::cci_param<uint64_t> p_coroutine_slice_ns;
     TcgMode m_tcg_mode;
 
     cci::cci_param<bool> p_icount;
@@ -374,6 +375,8 @@ public:
                                            "Use managed start-in-reset CPU release")
         , p_tcg_mode("tcg_mode", "MULTI", "The TCG mode required, SINGLE, COROUTINE or MULTI")
         , p_sync_policy("sync_policy", "multithread-quantum", "Synchronization Policy to use")
+        , p_coroutine_slice_ns("coroutine_slice_ns", 0,
+                               "Maximum virtual nanoseconds per coroutine dispatch (0 uses the global quantum)")
         , m_tcg_mode(StringToTcgMode(p_tcg_mode))
         , p_icount("icount", false, "Enable virtual instruction counter")
         , p_icount_mips("icount_mips_shift", 0, "The MIPS shift value for icount mode (1 insn = 2^(mips) ns)")
@@ -393,6 +396,7 @@ public:
 
         m_running = true;
         p_tcg_mode.lock();
+        p_coroutine_slice_ns.lock();
         push_default_args();
         if (StringToTimeSyncStrategy(p_time_sync_strategy) == TIME_SYNC_MCIPS) {
             m_mcips_plugin = std::make_unique<McipsPlugin>("mcips_plugin", m_inst);
@@ -439,6 +443,15 @@ public:
     bool manages_start_in_reset_release() const
     {
         return p_managed_start_in_reset_release.get_value();
+    }
+
+    uint64_t cpu_slice_ns(uint64_t quantum_ns) const
+    {
+        uint64_t limit = p_coroutine_slice_ns.get_value();
+        if (m_tcg_mode == TCG_COROUTINE && limit && limit < quantum_ns) {
+            return limit;
+        }
+        return quantum_ns;
     }
 
     /**
