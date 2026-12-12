@@ -146,6 +146,7 @@ class gs_memory : public sc_core::sc_module
                     if ((m_ptr = MemoryServices::get().map_mem_create(shmname, m_len, &shm_fd)) != nullptr) {
                         m_mapped = true;
                         m_shmemID = ShmemIDExtension(shmname, (uint64_t)m_ptr, m_len, shm_fd);
+                        m_shmemID.m_is_rom = m_mem.p_rom.get_value();
                         return *this;
                     }
                 }

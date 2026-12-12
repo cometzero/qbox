@@ -27,6 +27,7 @@ public:
     uint64_t m_mapped_addr;
     uint64_t m_size;
     int m_fd;
+    bool m_is_rom = false;
 
     ShmemIDExtension(): m_mapped_addr(0), m_size(0){};
     ShmemIDExtension(const ShmemIDExtension&) = default;
@@ -41,6 +42,7 @@ public:
         m_mapped_addr = o.m_mapped_addr;
         m_size = o.m_size;
         m_fd = o.m_fd;
+        m_is_rom = o.m_is_rom;
         return *this;
     }
 

@@ -194,6 +194,12 @@ void MemoryRegion::init_ram_ptr(Object owner, const char* name, uint64_t size, v
     }
 }
 
+void MemoryRegion::set_rom_device_ptr(void* ptr)
+{
+    auto* mr = reinterpret_cast<QemuMemoryRegion*>(m_obj);
+    m_int->exports().memory_region_set_rom_device_ptr(mr, ptr);
+}
+
 void MemoryRegion::set_readonly(bool readonly)
 {
     QemuMemoryRegion* mr = reinterpret_cast<QemuMemoryRegion*>(m_obj);

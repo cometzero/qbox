@@ -167,9 +167,11 @@ protected:
         if (start > end) return tlm::tlm_dmi{};
         int shm_fd = -1;
         uint64_t shm_offset = 0;
+        bool rom = false;
         if (const auto* shm_ext = trans.get_extension<gs::ShmemIDExtension>()) {
             shm_fd = shm_ext->m_fd;
             shm_offset = reinterpret_cast<uintptr_t>(dmi_data.get_dmi_ptr()) - shm_ext->m_mapped_addr;
+            rom = shm_ext->m_is_rom && !shm_offset && end - start + 1 == shm_ext->m_size;
         } else {
             gs::MemoryServices::get().get_shmem_fd_offset_for_ptr(dmi_data.get_dmi_ptr(), end - start + 1, shm_fd,
                                                                   shm_offset);
@@ -197,7 +199,7 @@ protected:
                         return result;
                     };
                 }
-                auto alias = m_inst->get_dmi_manager().get_new_region_alias(dmi_data, shm_fd, shm_offset, write_cb);
+                auto alias = m_inst->get_dmi_manager().get_new_region_alias(dmi_data, shm_fd, shm_offset, write_cb, rom);
                 m_dmi_aliases[start] = alias;
                 add_dmi_mr_alias(m_dmi_aliases[start]);
             } else {

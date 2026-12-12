@@ -55,6 +55,30 @@ protected:
     std::vector<bool> m_dmi_enabled;
     std::vector<int> m_dmi_ok;
 
+    void end_of_elaboration() override
+    {
+        // ROMD reads the backing page directly, but writes must still reach the target.
+        alignas(4096) static unsigned char page[4096] = { 0xa5 };
+        tlm::tlm_dmi dmi;
+        dmi.set_start_address(0x1000);
+        dmi.set_end_address(0x1fff);
+        dmi.set_dmi_ptr(page);
+        dmi.allow_read();
+        bool called = false;
+        auto reject = [&](uint64_t addr, uint64_t data, unsigned len, qemu::MemoryRegionOps::MemTxAttrs) {
+            called = addr == 0x1000 && data == 0x5a && len == 1;
+            return qemu::MemoryRegionOps::MemTxError;
+        };
+        auto alias = m_inst_a.get_dmi_manager().get_new_region_alias(dmi, -1, 0, reject, true);
+        auto as = m_inst_a.get().address_space_new();
+        as->init(alias->get_alias_mr(), "rom-test");
+        unsigned char value = 0x5a;
+        TEST_ASSERT(as->write(0, &value, 1, {}) == qemu::MemoryRegionOps::MemTxError);
+        TEST_ASSERT(called && page[0] == 0xa5);
+        TEST_ASSERT(as->read(0, &value, 1, {}) == qemu::MemoryRegionOps::MemTxOK);
+        TEST_ASSERT(value == 0xa5);
+    }
+
     bool last_access_was_io(int cpuid)
     {
         TEST_ASSERT(cpuid < p_num_cpu);

@@ -182,7 +182,7 @@ public:
             m_alias.init_alias(m_container, "dmi-alias", root, offset, (m_end - m_start) + 1);
         }
 
-        DmiRegionAlias(const tlm::tlm_dmi& info, qemu::LibQemu& inst, DmiWriteCallback write_cb)
+        DmiRegionAlias(const tlm::tlm_dmi& info, qemu::LibQemu& inst, DmiWriteCallback write_cb, bool rom)
             : m_start(info.get_start_address())
             , m_end(info.get_end_address())
             , m_ptr(info.get_dmi_ptr())
@@ -215,6 +215,10 @@ public:
             });
             m_ops->set_max_access_size(8);
             m_alias.init_io(m_container, "dmi-readonly-alias", size, m_ops);
+            // A read-only grant on mutable storage (e.g. flash) still needs I/O reads.
+            if (rom) {
+                m_alias.set_rom_device_ptr(ptr);
+            }
         }
 
         /* helpful for debugging */
@@ -336,10 +340,10 @@ public:
      * @brief Create a new alias for the DMI region designated by `info`
      */
     DmiRegionAlias::Ptr get_new_region_alias(const tlm::tlm_dmi& info, int fd = -1, uint64_t fd_offset = 0,
-                                             DmiWriteCallback write_cb = {})
+                                             DmiWriteCallback write_cb = {}, bool rom = false)
     {
         if (write_cb && info.is_read_allowed() && !info.is_write_allowed()) {
-            return std::make_shared<DmiRegionAlias>(info, m_inst, write_cb);
+            return std::make_shared<DmiRegionAlias>(info, m_inst, write_cb, rom);
         }
 
         get_region(info, fd, fd_offset);
