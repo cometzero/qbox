@@ -8,6 +8,7 @@
 #ifndef REALTIMLIMITER_H
 #define REALTIMLIMITER_H
 
+#include <atomic>
 #include <thread>
 #include <mutex>
 #include <queue>
@@ -37,7 +38,7 @@ SC_MODULE (realtimelimiter) {
     sc_core::sc_time startSC;
     sc_core::sc_time runto;
     std::thread m_tick_thread;
-    bool running = false;
+    std::atomic<bool> running{false};
     bool suspended = false;
     sc_core::sc_time suspend_at = sc_core::SC_ZERO_TIME;
     async_event tick;
@@ -80,29 +81,26 @@ SC_MODULE (realtimelimiter) {
     {
         sc_core::sc_time last = sc_core::SC_ZERO_TIME;
         while (running) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(p_RTquantum_ms));
+            std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(p_RTquantum_ms.get_value()));
 
             runto = sc_core::sc_time(std::chrono::duration_cast<std::chrono::microseconds>(
                                          std::chrono::high_resolution_clock::now() - startRT)
                                          .count(),
                                      sc_core::SC_US) +
                     startSC;
-            if (last > sc_core::SC_ZERO_TIME && sc_core::sc_time_stamp() == last) {
-                p_RTquantum_ms.set_value(p_RTquantum_ms.get_value() + 100);
-                if (p_SCTimeout_ms) {
-                    SCP_WARN(())
-                    ("Stalled ? (runto is {}s ahead, systemc time has not changed, new limit {}ms {}s)",
-                     (runto - sc_core::sc_time_stamp()).to_seconds(), p_RTquantum_ms.get_value(), runto.to_seconds());
+            // A slow delta cycle must not permanently increase the configured tick period.
+            if (p_SCTimeout_ms) {
+                const auto now = sc_core::sc_time_stamp();
+                if (last > sc_core::SC_ZERO_TIME && now == last && runto > now) {
+                    const auto lag = runto - now;
+                    SCP_WARN(())("SystemC time has not advanced, realtime is {}s ahead", lag.to_seconds());
+                    if (lag > sc_core::sc_time(p_SCTimeout_ms, sc_core::SC_MS)) {
+                        SCP_FATAL(())
+                        ("Requested runto is {}s ahead (SCTimeout_ms set to {}s)",
+                         lag.to_seconds(), p_SCTimeout_ms / 1000);
+                    }
                 }
-                /* Only check for exsessive runto's if we're stalled */
-                if (p_SCTimeout_ms &&
-                    (runto > sc_core::sc_time_stamp() + sc_core::sc_time(p_SCTimeout_ms, sc_core::SC_MS))) {
-                    SCP_FATAL(())
-                    ("Requested runto is {}s ahead (SCTimeout_ms set to {}s)",
-                     (runto - sc_core::sc_time_stamp()).to_seconds(), p_SCTimeout_ms / 1000);
-                }
-            } else {
-                last = sc_core::sc_time_stamp();
+                last = now;
             }
 
             tick.notify();
