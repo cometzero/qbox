@@ -212,7 +212,11 @@ constexpr uint64_t STE_BASE_ADDR_MASK = 0x000FFFFFFFFFFFC0ULL; // Stream-table b
 constexpr uint64_t S2TTB_ADDR_MASK = 0x000FFFFFFFFFFFF0ULL;    // S2TTB = Stage-2 Translation Table Base
 constexpr uint64_t
     IPA_ADDR_MASK = 0x000FFFFFFFFFF000ULL; // IPA = Intermediate Physical Address (output of stage-1 / input to stage-2)
-constexpr uint64_t CMDQ_BASE_HI_MASK = 0x000FFFFFULL;
+// Queue bases use bits [51:5]. RWA at bit 62 is a hint, not part of the PA.
+static inline uint64_t queue_base_address(uint32_t hi, uint32_t lo)
+{
+    return ((static_cast<uint64_t>(hi) << 32) | lo) & 0x000FFFFFFFFFFFE0ULL;
+}
 
 // CMD_OP_* = OPcode byte that identifies a command-queue command.
 //   PREFETCH_*  - hint commands; can be ignored.
@@ -1458,8 +1462,6 @@ void smmuv3<BUSWIDTH>::before_end_of_elaboration()
         }
     });
 
-    PRIQ_CONS.post_write([this](tlm::tlm_generic_payload&, sc_core::sc_time&) {});
-
     CMDQ_PROD_P1.post_write([this](tlm::tlm_generic_payload&, sc_core::sc_time&) {
         CMDQ_PROD = static_cast<uint32_t>(CMDQ_PROD_P1);
         if (static_cast<uint32_t>(CR0[CR0_CMDQEN])) {
@@ -1467,11 +1469,15 @@ void smmuv3<BUSWIDTH>::before_end_of_elaboration()
         }
     });
 
-    EVENTQ_CONS_P1.post_write(
-        [this](tlm::tlm_generic_payload&, sc_core::sc_time&) { EVENTQ_CONS = static_cast<uint32_t>(EVENTQ_CONS_P1); });
+    EVENTQ_CONS_P1.post_write([this](tlm::tlm_generic_payload&, sc_core::sc_time&) {
+        EVENTQ_CONS = static_cast<uint32_t>(EVENTQ_CONS_P1);
+        update_irq_levels();
+    });
 
-    PRIQ_CONS_P1.post_write(
-        [this](tlm::tlm_generic_payload&, sc_core::sc_time&) { PRIQ_CONS = static_cast<uint32_t>(PRIQ_CONS_P1); });
+    PRIQ_CONS_P1.post_write([this](tlm::tlm_generic_payload&, sc_core::sc_time&) {
+        PRIQ_CONS = static_cast<uint32_t>(PRIQ_CONS_P1);
+        update_irq_levels();
+    });
 
     CMDQ_PROD_P1.pre_read(
         [this](tlm::tlm_generic_payload&, sc_core::sc_time&) { CMDQ_PROD_P1 = static_cast<uint32_t>(CMDQ_PROD); });
@@ -2388,11 +2394,7 @@ void smmuv3<BUSWIDTH>::iotlb_inv_range(int32_t vmid, int32_t asid, uint64_t iova
 template <unsigned int BUSWIDTH>
 void smmuv3<BUSWIDTH>::consume_cmdq()
 {
-    constexpr uint64_t CMDQ_BASE_LOG2_BITS_MASK = 0x1FULL;
-
-    uint64_t hi = static_cast<uint64_t>(CMDQ_BASE_HI) & CMDQ_BASE_HI_MASK;
-    uint64_t lo = static_cast<uint64_t>(CMDQ_BASE_LO) & ~CMDQ_BASE_LOG2_BITS_MASK;
-    uint64_t base = (hi << 32) | lo;
+    uint64_t base = queue_base_address(CMDQ_BASE_HI, CMDQ_BASE_LO);
     uint32_t log2size = clamp_queue_log2size(static_cast<uint32_t>(CMDQ_BASE_LO[CMDQ_BASE_LOG2SIZE]));
     if (log2size == 0) return;
 
@@ -2511,11 +2513,7 @@ void smmuv3<BUSWIDTH>::consume_cmdq()
 template <unsigned int BUSWIDTH>
 void smmuv3<BUSWIDTH>::consume_secure_cmdq()
 {
-    constexpr uint64_t CMDQ_BASE_LOG2_BITS_MASK = 0x1FULL;
-
-    uint64_t hi = static_cast<uint64_t>(S_CMDQ_BASE_HI) & CMDQ_BASE_HI_MASK;
-    uint64_t lo = static_cast<uint64_t>(S_CMDQ_BASE_LO) & ~CMDQ_BASE_LOG2_BITS_MASK;
-    uint64_t base = (hi << 32) | lo;
+    uint64_t base = queue_base_address(S_CMDQ_BASE_HI, S_CMDQ_BASE_LO);
     uint32_t log2size = clamp_queue_log2size(static_cast<uint32_t>(S_CMDQ_BASE_LO[S_CMDQ_BASE_LOG2SIZE]));
     if (log2size == 0) return;
 
@@ -2604,13 +2602,11 @@ void smmuv3<BUSWIDTH>::record_secure_event(uint32_t type, uint32_t sid, uint64_t
 {
     if (static_cast<uint32_t>(S_CR0[S_CR0_EVENTQEN]) == 0) return;
 
-    constexpr uint64_t QUEUE_BASE_LOG2_BITS = 5;
     constexpr size_t EVT_SID_OFFSET = 4;
     constexpr size_t EVT_IOVA_OFFSET = 8;
     constexpr size_t EVT_INFO_OFFSET = 16;
 
-    uint64_t base = (static_cast<uint64_t>(S_EVENTQ_BASE_HI) << 32) |
-                    (static_cast<uint64_t>(S_EVENTQ_BASE_LO) & ~((1ULL << QUEUE_BASE_LOG2_BITS) - 1));
+    uint64_t base = queue_base_address(S_EVENTQ_BASE_HI, S_EVENTQ_BASE_LO);
     uint32_t log2size = clamp_queue_log2size(static_cast<uint32_t>(S_EVENTQ_BASE_LO[S_EVENTQ_BASE_LOG2SIZE]));
     uint32_t prod = static_cast<uint32_t>(S_EVENTQ_PROD);
     uint32_t cons = static_cast<uint32_t>(S_EVENTQ_CONS);
@@ -2655,13 +2651,11 @@ void smmuv3<BUSWIDTH>::record_event(uint32_t type, uint32_t sid, uint64_t iova, 
         return;
     }
 
-    constexpr uint64_t QUEUE_BASE_LOG2_BITS = 5;
     constexpr size_t EVT_SID_OFFSET = 4;
     constexpr size_t EVT_IOVA_OFFSET = 8;
     constexpr size_t EVT_INFO_OFFSET = 16;
 
-    uint64_t base = (static_cast<uint64_t>(EVENTQ_BASE_HI) << 32) |
-                    (static_cast<uint64_t>(EVENTQ_BASE_LO) & ~((1ULL << QUEUE_BASE_LOG2_BITS) - 1));
+    uint64_t base = queue_base_address(EVENTQ_BASE_HI, EVENTQ_BASE_LO);
     uint32_t log2size = clamp_queue_log2size(static_cast<uint32_t>(EVENTQ_BASE_LO[EVENTQ_BASE_LOG2SIZE]));
     uint32_t prod = static_cast<uint32_t>(EVENTQ_PROD);
     uint32_t cons = static_cast<uint32_t>(EVENTQ_CONS);
@@ -2717,9 +2711,7 @@ void smmuv3<BUSWIDTH>::record_event_full(uint32_t type, uint32_t sid, uint32_t s
 {
     if (static_cast<uint32_t>(CR0[CR0_EVENTQEN]) == 0) return;
 
-    constexpr uint64_t QUEUE_BASE_LOG2_BITS = 5;
-    uint64_t base = (static_cast<uint64_t>(EVENTQ_BASE_HI) << 32) |
-                    (static_cast<uint64_t>(EVENTQ_BASE_LO) & ~((1ULL << QUEUE_BASE_LOG2_BITS) - 1));
+    uint64_t base = queue_base_address(EVENTQ_BASE_HI, EVENTQ_BASE_LO);
     uint32_t log2size = clamp_queue_log2size(static_cast<uint32_t>(EVENTQ_BASE_LO[EVENTQ_BASE_LOG2SIZE]));
     uint32_t prod = static_cast<uint32_t>(EVENTQ_PROD);
     uint32_t cons = static_cast<uint32_t>(EVENTQ_CONS);
@@ -2765,13 +2757,11 @@ void smmuv3<BUSWIDTH>::record_pri(uint32_t sid, uint64_t iova, uint32_t flags)
         return;
     }
 
-    constexpr uint64_t QUEUE_BASE_LOG2_BITS = 5;
     constexpr size_t PRI_SID_OFFSET = 0;
     constexpr size_t PRI_FLAGS_OFFSET = 4;
     constexpr size_t PRI_IOVA_OFFSET = 8;
 
-    uint64_t base = (static_cast<uint64_t>(PRIQ_BASE_HI) << 32) |
-                    (static_cast<uint64_t>(PRIQ_BASE_LO) & ~((1ULL << QUEUE_BASE_LOG2_BITS) - 1));
+    uint64_t base = queue_base_address(PRIQ_BASE_HI, PRIQ_BASE_LO);
     uint32_t log2size = clamp_queue_log2size(static_cast<uint32_t>(PRIQ_BASE_LO[PRIQ_BASE_LOG2SIZE]));
     uint32_t prod = static_cast<uint32_t>(PRIQ_PROD);
     uint32_t cons = static_cast<uint32_t>(PRIQ_CONS);

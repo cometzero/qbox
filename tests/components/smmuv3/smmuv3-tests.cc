@@ -416,6 +416,26 @@ TEST_BENCH(smmuv3_bench, Fault_STE_ConfigAbort_RecordsEvent)
     ASSERT_GT(irq_eventq_cnt.count, 0u);
 }
 
+TEST_BENCH(smmuv3_bench, EventQueue_RwaAndPageOneAcknowledge)
+{
+    const uint64_t eventq_base = DRAM_BASE + 0x10000;
+    setup_linear_stream_table(DRAM_BASE, 4);
+    write_ste_abort(DRAM_BASE);
+    setup_eventq(eventq_base | (1ULL << 62), 4);
+    enable_eventq();
+    enable_irqs();
+    enable_smmu();
+
+    for (uint32_t i = 0; i < 2; ++i) {
+        ASSERT_EQ(tbu_txn(0, true, 0), tlm::TLM_ADDRESS_ERROR_RESPONSE);
+        sc_core::wait(5, sc_core::SC_NS);
+        ASSERT_EQ(event_type_at(eventq_base, i), 0x04);
+        ASSERT_EQ(irq_eventq_cnt.count, i + 1);
+        mmio_write32(0x10000 + smmuv3_regs::EVENTQ_CONS, i + 1);
+        sc_core::wait(5, sc_core::SC_NS);
+    }
+}
+
 TEST_BENCH(smmuv3_bench, Fault_InvalidCD_RecordsEvent)
 {
     const uint64_t strtab = DRAM_BASE;
