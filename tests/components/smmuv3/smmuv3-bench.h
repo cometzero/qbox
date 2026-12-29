@@ -449,13 +449,13 @@ public:
         read_dram(eventq_base + idx * smmuv3_bench_consts::EVENT_BYTES, w.data(), smmuv3_bench_consts::EVENT_BYTES);
         EventRecord ev;
         ev.type = static_cast<uint8_t>(w[0] & 0xFF);
-        ev.ssv = (w[0] >> 12) & 0x1;
-        ev.ssid = (w[0] >> 13) & 0xFFFFF;
+        ev.ssv = (w[0] >> 11) & 0x1;
+        ev.ssid = (w[0] >> 12) & 0xFFFFF;
         ev.streamid = static_cast<uint32_t>(w[0] >> 32);
         ev.stag = static_cast<uint16_t>(w[1] & 0xFFFF);
-        ev.rnw = (w[1] >> 17) & 0x1;
-        ev.class_ = (w[1] >> 20) & 0x3;
-        ev.stall = (w[1] >> 23) & 0x1;
+        ev.rnw = (w[1] >> 35) & 0x1;
+        ev.class_ = (w[1] >> 40) & 0x3;
+        ev.stall = (w[1] >> 31) & 0x1;
         ev.reason = (w[1] >> 24) & 0x7;
         ev.iova = w[2];
         ev.ipa = w[3];

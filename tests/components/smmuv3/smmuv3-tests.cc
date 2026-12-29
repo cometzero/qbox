@@ -2838,6 +2838,7 @@ TEST_BENCH(smmuv3_bench, Event_Syndrome_ReadSetsRnW)
     sc_core::wait(5, sc_core::SC_NS);
     auto ev = read_last_event(eventq_base);
     ASSERT_TRUE(ev.rnw);
+    ASSERT_EQ(ev.class_, 2u); // Input address fault
 }
 
 TEST_BENCH(smmuv3_bench, AFFD_DisablesAccessFlagFault)

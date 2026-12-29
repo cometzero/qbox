@@ -81,22 +81,22 @@ constexpr uint8_t SMMUV3_CERROR_ABT = 2;          // ABT = bus AborT while fetch
 constexpr uint8_t SMMUV3_CERROR_ATC_INV_SYNC = 3; // ATC = Address Translation Cache: invalidation sync timed out
 
 // CLASS = which subsystem caused the fault (used in event records).
-constexpr uint32_t SMMUV3_CLASS_TT = 0; // TT = Translation Table walk
-constexpr uint32_t SMMUV3_CLASS_IN = 1; // IN = INput-side (e.g. stage-2 fault on an input address)
-constexpr uint32_t SMMUV3_CLASS_CD = 2; // CD = Context-Descriptor fetch
+constexpr uint32_t SMMUV3_CLASS_TT = 1; // TT = Translation Table walk
+constexpr uint32_t SMMUV3_CLASS_IN = 2; // IN = INput-side (e.g. stage-2 fault on an input address)
+constexpr uint32_t SMMUV3_CLASS_CD = 0; // CD = Context-Descriptor fetch
 
 // EVT_W0_*/EVT_W1_* = bit positions/masks within Word 0 and Word 1 of an event-queue entry.
 constexpr uint32_t EVT_W0_TYPE_MASK = 0xFFu;
-constexpr uint32_t EVT_W0_SSV_BIT = 12;    // SSV = SubStream Valid (the SSID field below is meaningful)
-constexpr uint32_t EVT_W0_SSID_SHIFT = 13; // SSID = SubStream ID (sub-context within a StreamID)
+constexpr uint32_t EVT_W0_SSV_BIT = 11;    // SSV = SubStream Valid (the SSID field below is meaningful)
+constexpr uint32_t EVT_W0_SSID_SHIFT = 12; // SSID = SubStream ID (sub-context within a StreamID)
 constexpr uint32_t EVT_W0_SSID_MASK = 0xFFFFFu;
 constexpr uint32_t EVT_W0_STREAMID_SHIFT = 32;
 constexpr uint32_t
     EVT_W1_STAG_MASK = 0xFFFFu;         // STAG = Stall TAG: handle the driver uses to resume a stalled transaction
-constexpr uint32_t EVT_W1_RNW_BIT = 17; // RNW = Read-Not-Write (1 = read, 0 = write)
-constexpr uint32_t EVT_W1_CLASS_SHIFT = 20;
+constexpr uint32_t EVT_W1_RNW_BIT = 35; // RNW = Read-Not-Write (1 = read, 0 = write)
+constexpr uint32_t EVT_W1_CLASS_SHIFT = 40;
 constexpr uint32_t EVT_W1_CLASS_MASK = 0x3u;
-constexpr uint32_t EVT_W1_STALL_BIT = 23;    // 1 if this fault was delivered as stallable (driver must RESUME)
+constexpr uint32_t EVT_W1_STALL_BIT = 31;    // 1 if this fault was delivered as stallable (driver must RESUME)
 constexpr uint32_t EVT_W1_REASON_SHIFT = 24; // REASON = page-table level / sub-reason of the fault
 constexpr uint32_t EVT_W1_REASON_MASK = 0x7u;
 
@@ -354,6 +354,7 @@ public:
         uint32_t table_attrs;     // accumulated table-walk attributes (PXN/UXN/AP propagated from intermediate levels)
         uint32_t fault_type;      // fault reason code if perm == NONE (one of SMMUV3_EVT_*)
         uint32_t fault_level;     // page-table level at which the fault occurred
+        uint32_t fault_class;     // EVTQ CLASS for synchronous and stalled faults
         bool stallable_fault;     // true if this fault should be reported as stallable (driver may RESUME)
     };
 
@@ -453,6 +454,7 @@ private:
         bool err = false;                                 // walk produced a fault
         uint32_t event_type = 0;                          // fault type to report (one of SMMUV3_EVT_*)
         uint32_t tableattrs = 0;     // accumulated TABLE-level attributes from intermediate descriptors
+        uint32_t fault_class = SMMUV3_CLASS_IN;
         int fault_level = 0;         // page-table level at which the fault occurred
         uint64_t descriptor = 0;     // raw leaf descriptor word
         uint64_t leaf_desc_addr = 0; // memory address of the leaf descriptor (used for HW AF/DBM updates)
@@ -976,8 +978,8 @@ protected:
             txn, stream_id, substream_id, is_secure, ats && ats->is_translation_request);
 
         while (te.stallable_fault) {
-            bool aborted = m_smmu->stall_and_wait(stream_id, substream_id, addr, te.fault_type, te.fault_level, 0,
-                                                  txn);
+            bool aborted = m_smmu->stall_and_wait(stream_id, substream_id, addr, te.fault_type, te.fault_level,
+                                                  te.fault_class, txn);
             if (aborted) {
                 txn.set_response_status(tlm::TLM_ADDRESS_ERROR_RESPONSE);
                 return;
@@ -1857,6 +1859,7 @@ bool smmuv3<BUSWIDTH>::smmuv3_ptw64(PtwCtx& ctx, TransReq& req)
             s2req.pa = descaddr;
 
             if (!smmuv3_ptw64(s2ctx, s2req) || s2req.err) {
+                req.fault_class = SMMUV3_CLASS_TT;
                 req.event_type = SMMUV3_EVT_F_TRANSLATION;
                 req.fault_level = level;
                 req.err = true;
@@ -1866,6 +1869,7 @@ bool smmuv3<BUSWIDTH>::smmuv3_ptw64(PtwCtx& ctx, TransReq& req)
         }
 
         if (!dma_read(descaddr, &desc, sizeof(desc))) {
+            req.fault_class = SMMUV3_CLASS_TT;
             req.event_type = SMMUV3_EVT_F_WALK_EABT;
             req.fault_level = level;
             req.err = true;
@@ -2076,6 +2080,7 @@ typename smmuv3<BUSWIDTH>::IOMMUTLBEntry smmuv3<BUSWIDTH>::smmuv3_translate(tlm:
         .table_attrs = 0,
         .fault_type = 0,
         .fault_level = 0,
+        .fault_class = SMMUV3_CLASS_IN,
         .stallable_fault = false,
     };
 
@@ -2270,9 +2275,10 @@ typename smmuv3<BUSWIDTH>::IOMMUTLBEntry smmuv3<BUSWIDTH>::smmuv3_translate(tlm:
                           req.event_type == SMMUV3_EVT_F_ACCESS || req.event_type == SMMUV3_EVT_F_ADDR_SIZE);
         ret.stallable_fault = stallable && (req.ste.config == STE_CONFIG_S1 || req.ste.config == STE_CONFIG_NESTED) &&
                               !req.ste.s1stalld;
-        uint32_t class_ = (req.ste.config == STE_CONFIG_S2) ? SMMUV3_CLASS_IN : SMMUV3_CLASS_TT;
+        ret.fault_class = req.fault_class;
         if (!ret.stallable_fault) {
-            record_event_full(req.event_type, sid, substream_id, iova, txn, class_, req.fault_level, 0, false);
+            record_event_full(req.event_type, sid, substream_id, iova, txn, req.fault_class, req.fault_level, 0,
+                              false);
         }
         return ret;
     }
