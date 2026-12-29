@@ -17,6 +17,7 @@ class ufs_lu : public ufs::Device
 {
 protected:
     cci::cci_param<uint32_t> p_lun;
+    cci::cci_param<uint32_t> p_boot_id;
     cci::cci_param<std::string> blkdev_str;
 
 private:
@@ -30,6 +31,7 @@ public:
     ufs_lu(const sc_core::sc_module_name& n, QemuInstance& inst, ufs* _ufs)
         : ufs::Device(n, inst, "ufs-sysbus-lu")
         , p_lun("lun", 0, "LU number")
+        , p_boot_id("boot_id", 0, "Boot LU ID (0 user, 1 A, 2 B)")
         , blkdev_str("blkdev_str", "", "blkdev string for QEMU (do not specify ID)")
         , blkdev_id(std::string(name()) + "-id")
     {
@@ -41,6 +43,7 @@ public:
 
         set_dev_props = [this]() -> void {
             m_dev.set_prop_uint("lun", p_lun.get_value());
+            if (p_boot_id.get_value()) m_dev.set_prop_uint("boot-id", p_boot_id.get_value());
             m_dev.set_prop_parse("drive", blkdev_id.c_str());
         };
 

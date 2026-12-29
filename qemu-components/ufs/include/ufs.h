@@ -50,6 +50,7 @@ public:
 
 protected:
     cci::cci_param<std::string> p_serial;
+    cci::cci_param<uint32_t> p_boot_lun;
     cci::cci_param<uint8_t> p_nutrs;
     cci::cci_param<uint8_t> p_nutmrs;
     cci::cci_param<bool> p_mcq;
@@ -63,6 +64,7 @@ public:
         , q_socket("mem", inst)
         , irq_out("irq_out")
         , p_serial("serial", "", "controller serial")
+        , p_boot_lun("boot_lun", 0, "Active UFS Boot LU ID (0 off, 1 A, 2 B)")
         , p_nutrs("nutrs", 32, "number of UTP transfer request slots")
         , p_nutmrs("nutmrs", 8, "number of UTP task management request slots")
         , p_mcq("mcq", false, "multiple command queue support")
@@ -82,6 +84,7 @@ public:
     void before_end_of_elaboration() override
     {
         QemuDevice::before_end_of_elaboration();
+        if (p_boot_lun.get_value()) m_dev.set_prop_uint("boot-lun", p_boot_lun.get_value());
         if (!p_serial.get_value().empty()) {
             m_dev.set_prop_str("serial", p_serial.get_value().c_str());
         }
