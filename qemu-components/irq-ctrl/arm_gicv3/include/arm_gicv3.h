@@ -35,9 +35,12 @@ protected:
     cci::cci_param<unsigned int> p_num_cpu;
     cci::cci_param<unsigned int> p_first_cpu_index;
     cci::cci_param<unsigned int> p_num_spi;
+    cci::cci_param<unsigned int> p_num_espi;
+    cci::cci_param<unsigned int> p_num_eppi;
     cci::cci_param<unsigned int> p_revision;
     cci::cci_param<std::vector<unsigned int> > p_redist_region;
     cci::cci_param<bool> p_has_security_extensions;
+    cci::cci_param<bool> p_gic720ae;
     cci::cci_param<bool> p_has_multi_view;
     cci::cci_param<bool> p_has_lpi; // Locality specific Peripheral Interrupts
     cci::cci_param<bool> p_has_gicv4_1;
@@ -52,12 +55,15 @@ public:
 
     /* Shared peripheral interrupts: sized with the p_num_spi parameter */
     sc_core::sc_vector<QemuTargetSignalSocket> spi_in;
+    sc_core::sc_vector<QemuTargetSignalSocket> espi_in;
 
     /*
      * Private peripheral interrupts: 32 per CPUs, the outer vector is sized with the
      * number of CPUs.
      */
     sc_core::sc_vector<sc_core::sc_vector<QemuTargetSignalSocket> > ppi_in;
+
+    sc_core::sc_vector<sc_core::sc_vector<QemuTargetSignalSocket> > eppi_in;
 
     /* Output interrupt lines. Vector are sized with the number of CPUs */
     sc_core::sc_vector<QemuInitiatorSignalSocket> irq_out;
@@ -68,10 +74,13 @@ public:
 
     bool runtime_set_spi(unsigned int index, bool value)
     {
-        if (index >= spi_in.size()) {
+        if (index < spi_in.size()) {
+            spi_in[index]->write(value);
+        } else if (index - spi_in.size() < espi_in.size()) {
+            espi_in[index - spi_in.size()]->write(value);
+        } else {
             return false;
         }
-        spi_in[index]->write(value);
         return true;
     }
 
@@ -132,6 +141,8 @@ public:
         , p_num_cpu("num_cpus", num_cpus, "Number of CPU interfaces")
         , p_first_cpu_index("first_cpu_index", 0, "index of the first cpu attached to the GIC (default 0)")
         , p_num_spi("num_spi", 0, "Number of shared peripheral interrupts")
+        , p_num_espi("num_espi", 0, "Number of extended shared peripheral interrupts")
+        , p_num_eppi("num_eppi", 0, "Number of extended private peripheral interrupts per CPU")
         , p_revision("revision", 3, "Revision of the GIC (3 -> v3, 4 -> v4)")
         // , p_redist_region("redist_region", std::vector<unsigned int>({}),
         //                   "Redistributor regions configuration")
@@ -140,6 +151,7 @@ public:
                               cci::cci_get_broker(), std::string(sc_module::name()) + ".redist_region")),
                           "Redistributor regions configuration")
         , p_has_security_extensions("has_security_extensions", false, "Enable security extensions")
+        , p_gic720ae("gic720ae", false, "Enable the GIC-720AE model")
         , p_has_multi_view("has_multi_view", false, "Enable externally configured GIC-720AE view routing")
         , p_has_lpi("has_lpi", false, "Enable LPI")
         , p_has_gicv4_1("has_gicv4_1", false, "Expose GICv4.1 feature discovery")
@@ -152,8 +164,13 @@ public:
         , redist_iface("redist_iface", p_redist_region.get_value().size(),
                        [&inst](const char* n, int i) { return new QemuTargetSocket<>(n, inst); })
         , spi_in("spi_in", p_num_spi)
+        , espi_in("espi_in", p_num_espi)
         , ppi_in("ppi_in_cpu", p_num_cpu,
                  [](const char* n, size_t i) { return new sc_core::sc_vector<QemuTargetSignalSocket>(n, NUM_PPI); })
+        , eppi_in("eppi_in_cpu", p_num_cpu,
+                  [this](const char* n, size_t) {
+                      return new sc_core::sc_vector<QemuTargetSignalSocket>(n, p_num_eppi.get_value());
+                  })
         , irq_out("irq_out", p_num_cpu)
         , fiq_out("fiq_out", p_num_cpu)
         , virq_out("virq_out", p_num_cpu)
@@ -176,6 +193,11 @@ public:
         m_dev.set_prop_int("revision", p_revision);
 
         bool irqchip_in_kernel = m_inst.is_kvm_enabled() || m_inst.is_whpx_enabled();
+        if (p_num_espi.get_value() || p_num_eppi.get_value()) {
+            if (irqchip_in_kernel) throw std::runtime_error("Extended GIC interrupts require TCG");
+            m_dev.set_prop_int("num-espi", p_num_espi);
+            m_dev.set_prop_int("num-eppi", p_num_eppi);
+        }
         bool has_security_extensions = irqchip_in_kernel ? false : p_has_security_extensions.get_value();
         bool has_lpi = irqchip_in_kernel ? false : p_has_lpi.get_value();
         bool has_gicv4_1 = irqchip_in_kernel ? false : p_has_gicv4_1.get_value();
@@ -183,6 +205,10 @@ public:
         bool has_rvpeid = irqchip_in_kernel ? false : p_has_rvpeid.get_value();
         bool has_vpend_valid_dirty = irqchip_in_kernel ? false : p_has_vpend_valid_dirty.get_value();
         m_dev.set_prop_bool("has-security-extensions", has_security_extensions);
+        if (p_gic720ae.get_value()) {
+            if (irqchip_in_kernel) throw std::runtime_error("GIC-720AE requires the TCG backend");
+            m_dev.set_prop_bool("gic720ae", true);
+        }
         if (p_has_multi_view.get_value()) {
             if (irqchip_in_kernel) throw std::runtime_error("GIC multi-view requires the TCG backend");
             m_dev.set_prop_bool("has-multi-view", true);
@@ -219,11 +245,18 @@ public:
             spi_in[i].init(m_dev, i);
         }
 
-        /* PPIs in */
+        // Match gicv3_gpio_to_irq(): SPI, ESPI, all CPU PPIs, all CPU EPPIs.
+        for (i = 0; i < p_num_espi; ++i) {
+            espi_in[i].init(m_dev, p_num_spi + i);
+        }
+        const unsigned ppi_base = p_num_spi + p_num_espi;
+        const unsigned eppi_base = ppi_base + p_num_cpu * NUM_PPI;
         for (cpu = 0; cpu < p_num_cpu; cpu++) {
             for (i = 0; i < NUM_PPI; i++) {
-                int ppi_idx = p_num_spi + cpu * NUM_PPI + i;
-                ppi_in[cpu][i].init(m_dev, ppi_idx);
+                ppi_in[cpu][i].init(m_dev, ppi_base + cpu * NUM_PPI + i);
+            }
+            for (i = 0; i < p_num_eppi; ++i) {
+                eppi_in[cpu][i].init(m_dev, eppi_base + cpu * p_num_eppi + i);
             }
         }
 
