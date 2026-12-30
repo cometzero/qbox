@@ -61,7 +61,7 @@ protected:
 public:
     ufs(const sc_core::sc_module_name& name, sc_core::sc_object* o): ufs(name, *(dynamic_cast<QemuInstance*>(o))) {}
     ufs(const sc_core::sc_module_name& n, QemuInstance& inst)
-        : QemuDevice(n, inst, "ufs-sysbus")
+        : QemuDevice(n, inst, "sysbus-ufs")
         , q_socket("mem", inst)
         , irq_out("irq_out")
         , p_serial("serial", "", "controller serial")
@@ -112,7 +112,7 @@ public:
         q_socket.init(sbd, 0);
         irq_out.init_sbd(sbd, 0);
 
-        qemu::Bus root_bus = m_dev.get_child_bus((std::string(name()) + ".0").c_str());
+        qemu::Bus root_bus = m_dev.get_child_bus(name());
         for (Device* device : m_devices) {
             if (device->set_dev_props) {
                 device->set_dev_props();
