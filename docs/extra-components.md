@@ -34,20 +34,19 @@ to initialize without it.
 
 ## UFS (Universal Flash Storage)
 
-The `ufs` class wraps the QEMU UFS Host Controller as a PCI
-device that attaches to a GPEX host bridge. Individual storage
-volumes are represented by logical units (`ufs_lu`), each of
-which is added to the controller.
+The `ufs` component wraps QEMU's `sysbus-ufs` host. The host exposes
+an MMIO target and an interrupt line. Its child bus is named after the
+controller ID. Each `ufs_lu` component attaches a `ufs-lu` device to that bus.
 
 ### UFS Host Controller
-
-The `ufs` class provides the UFS Host Controller (QEMU).
 
 #### CCI Parameters
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `serial` | string | `""` | Controller serial identifier |
+| `boot_lun` | uint32_t | 0 | Initial boot ID (0 disabled, 1 A, 2 B) |
+| `rpmb` | string | `""` | Optional QEMU drive options for the RPMB backing store, without an ID |
 | `nutrs` | uint8_t | 32 | Number of UTP transfer request slots |
 | `nutmrs` | uint8_t | 8 | Number of UTP task management request slots |
 | `mcq` | bool | `false` | Multiple command queue support |
@@ -70,6 +69,7 @@ within the UFS controller.
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `lun` | uint32_t | 0 | Logical unit number |
+| `boot_id` | uint32_t | 0 | Boot association (0 none, 1 A, 2 B) |
 | `blkdev_str` | string | `""` | Block device string for QEMU (do not specify ID) |
 
 ### Lua Configuration Example
