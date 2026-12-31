@@ -46,6 +46,7 @@ controller ID. Each `ufs_lu` component attaches a `ufs-lu` device to that bus.
 |-----------|------|---------|-------------|
 | `serial` | string | `""` | Controller serial identifier |
 | `boot_lun` | uint32_t | 0 | Initial boot ID (0 disabled, 1 A, 2 B) |
+| `lu_config` | string | `""` | Optional 512-byte metadata drive options without ID. Requires AU-aligned blank slots and zero boot IDs. |
 | `rpmb` | string | `""` | Optional QEMU drive options for the RPMB backing store, without an ID |
 | `nutrs` | uint8_t | 32 | Number of UTP transfer request slots |
 | `nutmrs` | uint8_t | 8 | Number of UTP task management request slots |
